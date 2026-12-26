@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>room-match — Open ADR Room Acoustics &amp; Room-Tone Matcher</title>
+    <meta
+      name="description"
+      content="Match dry or boxy-room ADR dialogue, boom-to-lav cuts, and studio pickups to any location recording's subband RT60, DRR, early reflections, mic EQ, and living 60s room tone locally in your browser."
+    />
+    <meta property="og:title" content="room-match — Open ADR Room Acoustics Matcher" />
+    <meta
+      property="og:description"
+      content="Zero-upload browser studio for blind De-Room -> Re-Room ADR matching, minimum-phase match EQ, and living 60s room-tone synthesis with live Raw vs Matched splice A/B."
+    />
+    <meta property="og:type" content="website" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "room-match",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web, macOS, Linux, Windows",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Blind De-Room -> Re-Room ADR dialogue room-acoustics matcher: blind WPE dereverberation, subband RT60, DRR, specular early reflections, minimum-phase match EQ, and living 60s room-tone synthesis in browser, Python, and C++ CLAP/VST3/AUv2/ARA2 plugins."
+      }
+    </script>
+  </head>
+  <body>
+    <main id="app">
+      <header id="title-block">
+        <h1>Room Match</h1>
+        <div id="status" role="status" aria-live="polite">Dialogue room-acoustics matching</div>
+        <dl id="metrics">
+          <div><dt>RT60</dt><dd id="m-rt60">—</dd></div>
+          <div><dt>DRR</dt><dd id="m-drr">—</dd></div>
+          <div><dt>C50</dt><dd id="m-c50">—</dd></div>
+          <div><dt>SNR</dt><dd id="m-snr">—</dd></div>
+        </dl>
+      </header>
+      <section id="section">
+        <h2><span>1</span>Section A–A <i id="section-caption">· splice in context</i></h2>
+        <canvas id="wave-canvas" role="slider" tabindex="0" aria-label="Playback position" aria-valuemin="0" aria-valuenow="0"></canvas>
+      </section>
+      <section id="monitor" aria-label="Monitor">
+        <h3>Monitor</h3>
+        <div class="cuts">
+          <button id="play-btn" aria-pressed="false" aria-label="Play">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="22"/>
+              <path id="play-icon" d="M18 13 34 24 18 35Z"/>
+              <path id="stop-icon" d="M17 15h5v18h-5zM26 15h5v18h-5z"/>
+            </svg>
+          </button>
+          <button class="stamp" data-mode="raw_cut">Raw cut</button>
+          <button class="stamp" data-mode="matched_cut">Matched cut</button>
+        </div>
+        <div class="solos">
+          <button class="stamp" data-mode="dry">Dry</button>
+          <button class="stamp" data-mode="ref">Ref</button>
+          <button class="stamp" data-mode="matched">Match</button>
+          <button class="stamp" data-mode="tone">Tone</button>
+          <span id="timecode">0:00.0</span>
+        </div>
+      </section>
+      <figure id="key-plan">
+        <figcaption></figcaption>
+        <svg viewBox="0 0 350 136" aria-hidden="true">
+          <defs>
+            <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <path d="M0 0V5" stroke="currentColor" stroke-width=".9"/>
+            </pattern>
+          </defs>
+          <g id="plan"></g>
+        </svg>
+      </figure>
+      <nav id="index" aria-label="Sheet index">
+        <button data-preset="adr"><span>01</span>ADR splice <small>Stairwell</small></button>
+        <button data-preset="boom_lav"><span>02</span>Boom → Lav <small>Classroom</small></button>
+        <button data-preset="doc"><span>03</span>Doc pickup <small>Home foyer</small></button>
+        <button data-preset="custom"><span>04</span>User <small>Your files</small></button>
+      </nav>
+      <section id="spectrum">
+        <h2><span>2</span>Spectrum <i>· long-term average</i></h2>
+        <canvas id="ltas-canvas" role="img" aria-label="Reference, matched and dry spectra, with hatched EQ correction"></canvas>
+      </section>
+      <section id="reverb">
+        <h2><span>3</span>Reverberation <i>· by band</i></h2>
+        <canvas id="rt60-canvas" role="img" aria-label="Octave-band RT60 and impulse response decay"></canvas>
+      </section>
+      <section id="adjustments">
+        <h2><span>4</span>Adjustments <button id="reset-btn">Reset</button></h2>
+        <div id="rulers"></div>
+      </section>
+      <section id="files" aria-label="Load recordings">
+        <button id="load-ref">Ref · Location</button>
+        <button id="load-adr">ADR · Pickup</button>
+        <input id="ref-file" type="file" accept="audio/*,.wav,.bwf" hidden>
+        <input id="adr-file" type="file" accept="audio/*,.wav,.bwf" hidden>
+      </section>
+      <section id="transmittal">
+        <h3 id="export-title">Export · 48 kHz</h3>
+        <button id="dl-wav">Matched WAV · 24-bit</button>
+        <button id="dl-wet">Wet stem</button>
+        <button id="dl-ir">Room IR</button>
+        <button id="dl-eq">EQ .json</button>
+        <button id="dl-tone">Room tone · 60 s</button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

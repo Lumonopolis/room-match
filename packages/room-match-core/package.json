@@ -1,0 +1,53 @@
+{
+  "name": "@lumonopolis/room-match",
+  "version": "0.1.0",
+  "description": "Zero-dependency browser and Node blind De-Room -> Re-Room ADR dialogue acoustics, minimum-phase match EQ, and living 60 s room-tone engine.",
+  "license": "MIT",
+  "author": "Lumonopolis",
+  "homepage": "https://lumonopolis.github.io/room-match/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lumonopolis/room-match.git",
+    "directory": "packages/room-match-core"
+  },
+  "bugs": {
+    "url": "https://github.com/Lumonopolis/room-match/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "audio-dsp",
+    "adr",
+    "dialogue",
+    "room-acoustics",
+    "reverb",
+    "dereverberation",
+    "wpe",
+    "room-tone",
+    "match-eq",
+    "bwf",
+    "post-production"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

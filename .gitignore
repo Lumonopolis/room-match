@@ -1,0 +1,26 @@
+# Heavy downloaded benchmark corpora (reproducible via scripts, CC-BY 4.0)
+bench/data_cache/
+
+# Whitelist curated compact CC-BY 4.0 playable demo & Studio presets
+!docs/assets/ab-demo.mp3
+!docs/assets/showcase-demo.mp3
+!web/public/demos/*.mp3
+
+# Python caches & packaging
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+python/build/
+python/dist/
+dist-py/
+
+# Node / TypeScript / Vite build artifacts
+node_modules/
+packages/room-match-core/dist/
+*.tgz
+web/dist/
+
+# Native C++ DAW plugin builds
+plugin/build/
+.DS_Store
