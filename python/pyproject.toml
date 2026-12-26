@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "room-match"
 version = "0.1.0"
-description = "Blind De-Room -> Re-Room ADR dialogue acoustics, minimum-phase match EQ, and living 60 s room-tone matcher"
+description = "Match ADR and pickup dialogue to any location recording's room acoustics, EQ, and 60 s room tone"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Lumonopolis" }]

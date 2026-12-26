@@ -1,20 +1,19 @@
 # room-match
 
-Open-source (MIT) blind De-Room -> Re-Room ADR dialogue room-acoustics, minimum-phase match EQ, and living 60 s room-tone matcher.
-Zero ML weights, zero cloud uploads — runs locally in Python, zero-dependency TypeScript/Browser Studio (`https://lumonopolis.github.io/room-match/`), and native C++17 DAW plugins (`CLAP + VST3 + AUv2 + ARA2`).
+Open-source (MIT) tool to match dry or boxy ADR dialogue, bedroom pickups, and boom-to-lav cuts to the room acoustics, microphone EQ, loudness, and seamless 60 s room tone of any 3-5 s location recording. Runs locally on CPU with no model weights or uploads in Python, TypeScript, a Browser Studio (`https://lumonopolis.github.io/room-match/`), and native C++17 DAW plugins (`CLAP`, `VST3`, `AUv2`, `ARA2`).
 
 - Repository: https://github.com/Lumonopolis/room-match
 - Browser Studio: https://lumonopolis.github.io/room-match/
+- Benchmarks: https://github.com/Lumonopolis/room-match/blob/main/BENCHMARKS.md
 
-## Core Capabilities
-- **Blind De-Room -> Re-Room (v5):** Full-band variance-normalized STFT-WPE blind dereverberation + source ambient suppression automatically strips boxy bedroom/office walls before matching target acoustics, while auto-bypassing dry studio pickups (`wpe48 >= 25.5 dB`) with zero alteration.
-- **Blind Room Acoustics Estimation:** Extracts noise-subtracted Empirical-Bayes subband octave RT60 with Sabine/ISO-9613 HF absorption prior, pause-invariant C50/DRR, causal homomorphic specular early reflections (`2.8-56 ms`) + `100-940 Hz` room modes, duration-regularized 1/3-octave LTAS match EQ, and sibilant-immune ambient room-tone PSD from any 2-5 s noisy location recording.
-- **Living Non-Stationary Room Tone (60 s):** Separates narrowband tonal hums (continuous integer-cycle circular sinusoids) from stochastic room air with strictly periodic 3-band organic drift — zero loop click and zero OLA hum flutter.
-- **Native DAW Plugins (`plugin/`):** Permissive C++17 (`MIT` + `Apache-2.0`) CLAP + VST3 + AUv2 plugins with ARA2 timeline integration, live Sidechain Learn, zero-latency uniform partitioned FFT convolution, online causal RLS-WPE, native macOS CoreGraphics UI, and backward-compatible `RMM3` (plus `RMM2` migration) DAW project state.
-- **Post-Production Exports:** `48 kHz 24-bit` matched WAV & 100% wet parallel reverb stem (preserving EBU BWF `bext` `TimeReference` and 2-ch Boom+Lav tracks), Room IR `.wav`, 8-band Parametric EQ (`.json` in Browser Studio; `.json` and `--eq-csv` in CLI), seamless 60 s room tone `.wav`, and CLI `batch` folder matching.
+## Capabilities
+- **Automatic dereverb and re-room:** Strips boxy pickup reverb before matching the target room; dry studio takes skip dereverberation and still receive the target EQ, reverb, and room tone.
+- **Room and mic matching:** Estimates subband reverb decay, direct-to-reverberant ratio, early wall reflections, microphone EQ, and ambient noise floor from a short location clip.
+- **Seamless 60 s room tone:** Synthesizes continuous room air and steady hums without loop clicks for bridging splices.
+- **Native DAW plugins (`plugin/`):** C++17 `CLAP`, `VST3`, `AUv2`, and `ARA2` plugins with sidechain Learn and live `De-Room`, `EQ`, `Reverb`, `Tone`, `RT60`, and `DRR` controls.
+- **Post-production exports:** `48 kHz 24-bit` matched WAV and 100% wet parallel stem (preserving BWF `bext` `TimeReference` and 2-ch Boom+Lav tracks), room IR `.wav`, 8-band parametric EQ (`.json`, plus `--eq-csv` in CLI), 60 s room tone `.wav`, and CLI `batch` folder matching.
 
-## Held-Out Real-Room Accuracy (v5)
-- Dry ADR (`n=28` real MIT + OpenAIR rooms): `0.3441` Log-Mel L1 (`-70.6%` vs EQ-only, `25/28` wins vs fixed reverb, `15.5%` subband RT60 err, `2.48 dB` DRR MAE).
-- Short-Clip `48 kHz` `2.0 s` Splice Stress (`n=28` held-out rooms vs Oracle): `1.796 -> 0.3819` Log-Mel L1 (`-78.7%`), `0/28` HF RT60 inversions, `0` EQ rail pins (`6.76 dB` median max EQ), `0.95 dB` active speech RMS MAE.
-- Boxy-Room De-Room -> Re-Room (`n=20` real held-out source->target room pairs): `0.5739 -> 0.4834` Log-Mel L1 (`-15.8%` vs no De-Room, `-40.5%` vs raw, `18/20` overall and `15/15` on non-reactor dialogue rooms).
-- Live REAPER 7.79 CLAP render parity vs C++ CLI: `129.9 dB` SNR (`max_err = 1.19e-7`); direct CLAP and VST3 learned host parity: `151.88 dB` SNR (`max_err = 2.98e-8`).
+## Benchmarks (Held-Out Real Rooms)
+- Dry ADR (`n = 28` MIT + OpenAIR rooms): `0.344` Log-Mel L1 (`-70.6%` vs EQ-only, `15.5%` subband RT60 error, `304 ms` Python solve for a 10 s clip).
+- Boxy pickup dereverb + re-room (`n = 20` room pairs): cuts Log-Mel L1 from `0.813` raw / `0.574` without dereverb to `0.483`.
+- License: MIT for code; SIL OFL 1.1 (Newsreader) and LGPL 3.0 with font exception (osifont) for Studio fonts; CC-BY 4.0 for MIT IR Survey, LibriSpeech, and OpenAIR York audio.
