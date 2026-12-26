@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>room-match — 44.5 s Studio Showcase (with Audio)</title>
+    <meta name="description" content="Watch room-match match a boxy bedroom pickup into a York stone stairwell, bridge a classroom boom-to-lav cut with living room tone, and match a home foyer pickup." />
+    <meta property="og:type" content="video.other" />
+    <meta property="og:title" content="room-match — 44.5 s Studio Showcase (with Audio)" />
+    <meta property="og:image" content="https://lumonopolis.github.io/room-match/showcase/poster.png" />
+    <style>
+      :root { --paper: #efeadd; --sheet: #f7f3e8; --ink: #22201b; --muted: #5d584d; --accent: #b84220; --rule: #cfc7b4; }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { min-height: 100svh; background: var(--paper); color: var(--ink); font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; flex-direction: column; align-items: center; padding: 24px 16px 40px; }
+      main { width: 100%; max-width: 1080px; background: var(--sheet); border: 1.5px solid var(--ink); padding: 20px; box-shadow: 0 12px 32px rgba(34,32,27,.10); }
+      header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); margin-bottom: 16px; }
+      h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(22px, 3vw, 28px); font-weight: 600; letter-spacing: -.01em; }
+      nav { display: flex; flex-wrap: wrap; gap: 10px; }
+      a.btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--ink); text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); background: transparent; }
+      a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .frame { width: 100%; aspect-ratio: 16 / 9; background: #161411; border: 1px solid var(--rule); overflow: hidden; }
+      video { display: block; width: 100%; height: 100%; object-fit: contain; }
+      footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+      footer a { color: var(--ink); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Room Match · Showcase Film</h1>
+        <nav aria-label="Links">
+          <a class="btn primary" href="../">Open Studio</a>
+          <a class="btn" href="https://github.com/Lumonopolis/room-match">GitHub</a>
+        </nav>
+      </header>
+      <div class="frame">
+        <video id="showcase-video" controls playsinline preload="metadata" poster="./poster.png" width="1280" height="720">
+          <source src="./showcase.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <footer>
+        <span>44.5 s with audio — York stairwell ADR splice (De-Room → Re-Room), classroom boom-to-lav cut with room tone, and home foyer pickup.</span>
+        <a href="./showcase.mp4" download="room-match-showcase.mp4">Download MP4</a>
+      </footer>
+    </main>
+  </body>
+</html>

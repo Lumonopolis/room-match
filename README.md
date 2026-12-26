@@ -2,12 +2,14 @@
 
 Match studio ADR takes, boxy bedroom pickups, boom-to-lav cuts, and documentary punch-ins to the room acoustics, specular early reflections, microphone EQ, loudness, and living room tone of any 3–5 s location recording — in Python, zero-upload in the browser (`34.6 KiB` gzipped total, `32.6 KiB` JS+CSS), or natively inside your DAW (`CLAP + VST3 + AUv2 + ARA2`).
 
-**Try it:** [Browser Studio](https://lumonopolis.github.io/room-match/) · [Showcase Film (44.5 s, audio)](docs/assets/room-match-showcase.mp4) · [Audio Cuts](docs/assets/showcase-demo.mp3) · [Benchmarks](BENCHMARKS.md)
+**Try it:** [Browser Studio](https://lumonopolis.github.io/room-match/) · [Watch Film (44.5 s, audio)](https://lumonopolis.github.io/room-match/showcase/) · [Benchmarks](BENCHMARKS.md)
 
 <p align="center">
-  <a href="docs/assets/room-match-showcase.mp4">
-    <img src="docs/assets/studio-desktop-adr.png" alt="room-match browser studio — Boxy Pickup De-Room to York Stairwell ADR Splice — click to watch the 44.53 s showcase film with audio" width="100%" />
+  <a href="https://lumonopolis.github.io/room-match/showcase/">
+    <img src="docs/assets/room-match-showcase.webp" alt="room-match browser studio — animated preview of York stairwell ADR splice, classroom boom-to-lav cut, and home foyer pickup — click to watch full film with audio" width="100%" />
   </a>
+  <br />
+  <em>Silent preview — <a href="https://lumonopolis.github.io/room-match/showcase/">click to watch the full 44.5 s film with audio</a> · <a href="https://lumonopolis.github.io/room-match/">Open Studio</a></em>
 </p>
 
 iZotope discontinued Dialogue Match on September 24, 2026; commercial replacements split reverb and EQ across $259–$319+ plugins. `room-match` runs blind **De-Room → Re-Room** (auto-gated STFT-WPE source dereverberation before target room matching), extracts physically grounded subband RT60, pause-invariant C50/DRR, early wall reflections, duration-regularized 1/3-octave LTAS match EQ, and living non-stationary room tone with zero ML weights, lets you A/B live **Raw cut** vs. **Matched cut** splices in the browser, and exports DAW-ready `48 kHz 24-bit` matched and 100% wet parallel stems (preserving EBU BWF `bext` `TimeReference` and 2-ch Boom+Lav tracks), room IRs, parametric EQ, and seamless 60 s room tone.
