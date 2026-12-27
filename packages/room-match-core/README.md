@@ -7,10 +7,8 @@ Zero-dependency TypeScript / JavaScript engine to match ADR and pickup dialogue 
 
 ## Install
 
-Download `lumonopolis-room-match-0.1.0.tgz` from [GitHub Releases](https://github.com/Lumonopolis/room-match/releases):
-
 ```bash
-npm install ./lumonopolis-room-match-0.1.0.tgz
+npm install @lumonopolis/room-match
 ```
 
 ## Quickstart

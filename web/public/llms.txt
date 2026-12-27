@@ -5,6 +5,8 @@ Open-source (MIT) tool to match dry or boxy ADR dialogue, bedroom pickups, and b
 - Repository: https://github.com/Lumonopolis/room-match
 - Browser Studio: https://lumonopolis.github.io/room-match/
 - Benchmarks: https://github.com/Lumonopolis/room-match/blob/main/BENCHMARKS.md
+- PyPI (`room-match`): https://pypi.org/project/room-match/ (`pip install room-match`)
+- npm (`@lumonopolis/room-match`): https://www.npmjs.com/package/@lumonopolis/room-match (`npm install @lumonopolis/room-match`)
 
 ## Capabilities
 - **Automatic dereverb and re-room:** Strips boxy pickup reverb before matching the target room; dry studio takes skip dereverberation and still receive the target EQ, reverb, and room tone.

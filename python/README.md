@@ -7,11 +7,8 @@ Match dry studio ADR, boxy bedroom pickups, and boom-to-lav cuts to any location
 
 ## Install
 
-Download `room_match-0.1.0-py3-none-any.whl` from [GitHub Releases](https://github.com/Lumonopolis/room-match/releases) (or install from a local checkout):
-
 ```bash
-pip install ./room_match-0.1.0-py3-none-any.whl
-# or from a checkout: pip install -e python/
+pip install room-match
 ```
 
 ## Quickstart

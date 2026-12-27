@@ -28,8 +28,7 @@ In **Section A–A**, click or drag the drawing to seek and switch between **Raw
 ### Python CLI
 
 ```bash
-# Download the wheel from GitHub Releases (or install from a local checkout: pip install -e python/)
-pip install ./room_match-0.1.0-py3-none-any.whl
+pip install room-match
 
 # Single take (auto dereverb on boxy pickups, preserves BWF timecode & 2-ch Boom+Lav)
 room-match match location_ref.wav pickup.wav -o matched_48k24b.wav \
@@ -41,7 +40,7 @@ room-match batch location_ref.wav ./adr_takes/ -o ./matched_out/ --wet --room-to
 
 ### TypeScript (`@lumonopolis/room-match`)
 
-Install `lumonopolis-room-match-0.1.0.tgz` from [GitHub Releases](https://github.com/Lumonopolis/room-match/releases) (`npm install ./lumonopolis-room-match-0.1.0.tgz`). The example below runs on the mono downmix (both WAVs must share the same sample rate); for stereo or 2-channel Boom+Lav tracks, use `matchAdrMultichannel` with `.channels`.
+Install with `npm install @lumonopolis/room-match`. The example below runs on the mono downmix (both WAVs must share the same sample rate); for stereo or 2-channel Boom+Lav tracks, use `matchAdrMultichannel` with `.channels`.
 
 ```ts
 import { decodeWavWithMeta, encodeWav, matchAdr } from "@lumonopolis/room-match";
