@@ -14,7 +14,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from playwright.sync_api import sync_playwright
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = ROOT / "web" / "dist"
@@ -26,9 +30,10 @@ sys.path.insert(0, str(ROOT))
 
 from bench.corpus import _apply_mic_eq
 from bench.render_showcase_demo import (
+    DEMO_RIRS,
     SR,
     _fade,
-    _load_ir,
+    _load_openrir_ir,
     _load_speech,
     _make_location,
     _norm_clip,
@@ -65,11 +70,11 @@ def build_scenes_and_audio(tmp_dir: Path) -> tuple[np.ndarray, dict]:
     s1_0, s1_1, s1_2, s1_e = int(0.14 * SR), int(2.84 * SR), int(4.65 * SR), min(sp1.size, int(7.05 * SR))
     sp1_full = np.concatenate([sp1[s1_0:s1_e], np.zeros(int(0.35 * SR))])
     i1, i2 = s1_1 - s1_0, s1_2 - s1_0
-    h1 = _load_ir("openair/openair_04_stairway-university-york.wav")
+    h1 = _load_openrir_ir(*DEMO_RIRS["lecture_hall"])
     loc1 = _make_location(sp1_full, h1, "boom_shotgun", "room_air", 26.0, seed=101)
     loc1_pre, loc1_post = loc1[:i1], loc1[i2:]
     ref1 = np.concatenate([loc1_pre, loc1_post])
-    h1_boxy = _load_ir("mit_ir/Audio/h007_Bathroom_Small_41txts.wav")
+    h1_boxy = _load_openrir_ir(*DEMO_RIRS["boxy_room"])
     dry1 = _make_location(sp1_full[i1:i2], h1_boxy, "bright_condenser", "hvac_office", 26.0, seed=199)
     dry1 *= float(np.sqrt(np.mean(loc1_pre ** 2))) / (float(np.sqrt(np.mean(dry1 ** 2))) + 1e-12)
     res1 = match_adr(ref1, dry1, sr=SR, room_tone_duration_s=5.0, seed=1337, deroom_strength=1.0, deroom_auto=True)
@@ -81,7 +86,7 @@ def build_scenes_and_audio(tmp_dir: Path) -> tuple[np.ndarray, dict]:
     sp2 = _load_speech("4507-16021-0033.wav")
     boom2 = np.concatenate([sp2[int(0.38 * SR) : int(2.74 * SR)], np.zeros(int(0.35 * SR))])
     lav2 = np.concatenate([sp2[int(2.74 * SR) : int(5.15 * SR)], np.zeros(int(0.28 * SR))])
-    h2 = _load_ir("mit_ir/Audio/h028_Classroom_8txts.wav")
+    h2 = _load_openrir_ir(*DEMO_RIRS["classroom"])
     loc2 = _make_location(boom2, h2, "boom_shotgun", "hvac_office", 23.0, seed=205)
     dry2 = _apply_mic_eq(lav2, SR, "lav_chest")
     dry2 *= float(np.sqrt(np.mean(loc2 ** 2))) / (float(np.sqrt(np.mean(dry2 ** 2))) + 1e-12)
@@ -96,7 +101,7 @@ def build_scenes_and_audio(tmp_dir: Path) -> tuple[np.ndarray, dict]:
     s3_0, s3_1, s3_2, s3_e = int(0.32 * SR), int(2.63 * SR), int(4.76 * SR), int(7.88 * SR)
     sp3_full = np.concatenate([sp3[s3_0:s3_e], np.zeros(int(0.25 * SR))])
     j1, j2 = s3_1 - s3_0, s3_2 - s3_0
-    h3 = _load_ir("mit_ir/Audio/h082_HomeFoyer_2txts.wav")
+    h3 = _load_openrir_ir(*DEMO_RIRS["office"])
     loc3 = _make_location(sp3_full, h3, "warm_dynamic", "hvac_office", 25.0, seed=303)
     loc3_pre, loc3_post = loc3[:j1], loc3[j2:]
     ref3 = np.concatenate([loc3_pre, loc3_post])
@@ -135,6 +140,125 @@ def build_scenes_and_audio(tmp_dir: Path) -> tuple[np.ndarray, dict]:
         cur += seg.size
 
     return full, {"duration_s": cur / SR, "marks": marks, "anchors": anchors}
+
+
+def _capture_via_node(url: str, work: Path, meta: dict, video_out: Path | None) -> list[int]:
+    camera = Path(__file__).with_name("showcase_camera.js").read_text(encoding="utf-8")
+    js_path = work / "_capture_pw.cjs"
+    js_path.write_text(
+        """
+const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
+const { chromium } = require("playwright");
+
+(async () => {
+  const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: cfg.chromium || undefined,
+    args: ["--disable-gpu"],
+  });
+  const context = await browser.newContext({
+    viewport: { width: cfg.width, height: 900 },
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const downloads = [];
+  page.on("download", (d) => downloads.push(d));
+  page.on("pageerror", (err) => errors.push(String(err)));
+  page.on("requestfailed", (req) => errors.push(req.url() + ": " + JSON.stringify(req.failure())));
+  await page.route("**/scenes/*.wav", async (route) => {
+    const name = route.request().url().split("/").pop();
+    const fp = path.join(cfg.work, name);
+    await route.fulfill({ path: fp, contentType: "audio/wav" });
+  });
+  await page.clock.install({ time: 1700000000 });
+  await page.clock.pauseAt(1700000001);
+  await page.goto(cfg.url + "?headless=1");
+  await page.evaluate(() => document.fonts.ready);
+  const cameraFn = eval("(" + cfg.camera + ")");
+  const plan = await page.evaluate(cameraFn, Object.assign({}, cfg.meta, { fps: cfg.fps }));
+  const frames = plan.review;
+  const preview = Array.from(new Set(frames.concat(plan.actions))).sort((a, b) => a - b);
+  const total = Math.round(cfg.meta.duration_s * cfg.fps);
+
+  let ffmpeg = null;
+  if (cfg.video) {
+    ffmpeg = spawn("ffmpeg", [
+      "-v", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", String(cfg.fps),
+      "-i", "-", "-i", cfg.wav, "-c:v", "libx264", "-profile:v", "main", "-level:v", "4.0",
+      "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "medium", "-c:a", "aac", "-b:a", "224k",
+      "-ar", String(cfg.sr), "-ac", "1", "-movflags", "+faststart", cfg.video,
+    ], { stdio: ["pipe", "inherit", "inherit"] });
+  }
+  const writeFrame = (buf) => new Promise((res, rej) => {
+    if (ffmpeg.stdin.write(buf)) res();
+    else ffmpeg.stdin.once("drain", res);
+  });
+
+  let png = null;
+  let now = 0;
+  const indices = cfg.video ? Array.from({ length: total }, (_, i) => i) : preview;
+  for (const index of indices) {
+    const tick = Math.round((1000 * index) / cfg.fps);
+    if (tick > now) await page.clock.runFor(tick - now);
+    now = tick;
+    const changed = await page.evaluate((i) => window.captureFrame(i), index);
+    if (errors.length) throw new Error("Capture failed at frame " + index + ": " + errors.join("; "));
+    if (cfg.video || frames.includes(index)) {
+      if (changed || png === null || !cfg.video) {
+        png = await page.screenshot({ type: "png", clip: cfg.clip });
+      }
+      if (index === frames[frames.length - 1]) {
+        fs.writeFileSync(path.join(cfg.work, "room-match-poster.png"), png);
+      }
+      if (cfg.video) await writeFrame(png);
+      else fs.writeFileSync(path.join(cfg.work, index + ".png"), png);
+    }
+  }
+  if (ffmpeg) {
+    await new Promise((res, rej) => {
+      ffmpeg.on("close", (code) => (code === 0 ? res() : rej(new Error("FFmpeg exited " + code))));
+      ffmpeg.stdin.end();
+    });
+  }
+  if (downloads.length !== 1 || downloads[0].suggestedFilename() !== "room-match-doc-48k24b.wav") {
+    throw new Error("Expected one matched WAV export, got " + downloads.length);
+  }
+  const dlPath = await downloads[0].path();
+  fs.copyFileSync(dlPath, path.join(cfg.work, "exported_doc.wav"));
+  await browser.close();
+  fs.writeFileSync(path.join(cfg.work, "review_frames.json"), JSON.stringify(frames));
+})().catch((err) => { console.error(err); process.exit(1); });
+""",
+        encoding="utf-8",
+    )
+    cfg_path = work / "_capture_cfg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "url": url,
+                "work": str(work),
+                "meta": meta,
+                "fps": FPS,
+                "sr": SR,
+                "width": WIDTH,
+                "clip": CLIP,
+                "chromium": CHROMIUM_BIN,
+                "camera": camera,
+                "wav": str(work / "showcase.wav"),
+                "video": str(video_out) if video_out else None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    subprocess.run(["node", str(js_path), str(cfg_path)], check=True)
+    with wave.open(str(work / "exported_doc.wav"), "rb") as wav_f:
+        if (wav_f.getframerate(), wav_f.getsampwidth()) != (SR, 3) or not wav_f.getnframes():
+            raise RuntimeError("Invalid 48 kHz 24-bit export")
+    return json.loads((work / "review_frames.json").read_text(encoding="utf-8"))
 
 
 def capture(url: str, work: Path, meta: dict, output) -> list[int]:
@@ -236,7 +360,9 @@ def main() -> None:
         url = f"http://127.0.0.1:{server.server_port}/"
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            if args.preview:
+            if sync_playwright is None:
+                frames = _capture_via_node(url, work, meta, None if args.preview else video)
+            elif args.preview:
                 frames = capture(url, work, meta, None)
             else:
                 with subprocess.Popen([

@@ -45,7 +45,7 @@
             "Keyboard seeks"
           ],
           "scrub": "0:03.2",
-          "switched": "0:04.1"
+          "switched": "0:03.6"
         },
         {
           "action": "Open boom_lav",
@@ -104,7 +104,7 @@
           ]
         },
         {
-          "action": "Download five foyer exports",
+          "action": "Download five office exports",
           "status": "pass",
           "assertions": [
             "48 kHz / 24-bit WAV",
@@ -117,7 +117,7 @@
           "status": "pass",
           "assertions": [
             "Both minimum durations announced",
-            "Foyer retained"
+            "Office retained"
           ]
         },
         {
@@ -145,7 +145,7 @@
           ]
         },
         {
-          "action": "Return to stairwell",
+          "action": "Return to lecture hall",
           "status": "pass",
           "assertions": [
             "Custom BWF cleared"
@@ -199,7 +199,7 @@
             "Keyboard seeks"
           ],
           "scrub": "0:03.2",
-          "switched": "0:03.7"
+          "switched": "0:03.3"
         },
         {
           "action": "Open boom_lav",
@@ -251,7 +251,7 @@
           ]
         },
         {
-          "action": "Download five foyer exports",
+          "action": "Download five office exports",
           "status": "pass",
           "assertions": [
             "48 kHz / 24-bit WAV",
@@ -264,7 +264,7 @@
           "status": "pass",
           "assertions": [
             "Both minimum durations announced",
-            "Foyer retained"
+            "Office retained"
           ]
         },
         {
@@ -284,7 +284,7 @@
           ]
         },
         {
-          "action": "Return to stairwell",
+          "action": "Return to lecture hall",
           "status": "pass",
           "assertions": [
             "Custom BWF cleared"
@@ -301,7 +301,7 @@
   "downloads": {
     "matched_wav": {
       "filename": "room-match-doc-48k24b.wav",
-      "sha256": "2397d5bb9f3d8273f6a3acc203db2a73d39bf2972979a66fbcae71e1462d2184",
+      "sha256": "dfda65a68b695c6ea632d4f9b97817c6ba68e931fbc84faa988450732ac34df2",
       "bytes": 306764,
       "channels": 1,
       "sample_rate": 48000,
@@ -311,7 +311,7 @@
     },
     "wet_wav": {
       "filename": "room-match-doc-wet.wav",
-      "sha256": "352b2f3399a0abb8a515d16a6af0ffa8804aa8961238875fb688fba292a93207",
+      "sha256": "297d1388bb20c3cac01d91379d959eb1d87811eff895dcd96ec9dca60802a842",
       "bytes": 306764,
       "channels": 1,
       "sample_rate": 48000,
@@ -321,32 +321,32 @@
     },
     "ir_wav": {
       "filename": "room-match-doc-ir.wav",
-      "sha256": "2fb89d22f6aa45fa378fbe2132533126ff64efb702d43d7554379fc04b65c93e",
-      "bytes": 135626,
+      "sha256": "422a31aceac4307a6880b898c20da0bfcbfa304c89b03dedb6def84713dc161b",
+      "bytes": 80214,
       "channels": 1,
       "sample_rate": 48000,
       "bit_depth": 24,
-      "duration_s": 0.942,
+      "duration_s": 0.557,
       "bwf_time_reference": null
     },
     "eq_json": {
       "filename": "room-match-doc-eq.json",
-      "sha256": "589c5acffb580a085f7e4827dbe02c8721b6f423e96d21277d3da492aa625841",
+      "sha256": "bafbab3d04041ed3cfa40eab3495afb1697b8ce3c3f1a65087e529c7a101858b",
       "bands": 8
     },
     "tone60_wav": {
       "filename": "room-match-doc-tone-60s.wav",
-      "sha256": "cf4892b602afa4a395a32f606d7e1bdbe954f025c109fd2fe501bfaacfcce03c",
+      "sha256": "072e3aac32076ddaac92ca1da1db03ae7f0eabec895fa00084c26c0a20fcb42c",
       "bytes": 8640044,
       "channels": 1,
       "sample_rate": 48000,
       "bit_depth": 24,
-      "duration_s": 60.0,
+      "duration_s": 60,
       "bwf_time_reference": null
     },
     "bwf_2ch_wav_verified": {
       "filename": "room-match-doc-48k24b.wav",
-      "sha256": "a7ee911936a4fe8bebf6c65e92ee5e81e7df1307348c0b2cb76bbecce14be244",
+      "sha256": "650d50383cf22a87185bc11e5183e3c771fe108a5f54855c42c73d622d0cded5",
       "bytes": 346254,
       "channels": 2,
       "sample_rate": 48000,
@@ -356,7 +356,7 @@
     },
     "bwf_2ch_wet_verified": {
       "filename": "room-match-doc-wet.wav",
-      "sha256": "dac5ae2a7a137ea0326140ff377bc0ac08b6f00942e14df85f215b98837ff9a1",
+      "sha256": "246e4d2c4ec756999084c92f109dc08efc3bf700335db3e2686c96b03de6a5e3",
       "bytes": 346254,
       "channels": 2,
       "sample_rate": 48000,
@@ -488,18 +488,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 1,
-        "sourceWpeDb": 19.14,
-        "solveMs": 1349,
-        "rt60": 0.916,
-        "drr": -1.97,
-        "c50": 4,
-        "snr": 26.4,
+        "sourceWpeDb": 16.77,
+        "solveMs": 491,
+        "rt60": 1.294,
+        "drr": -0.73,
+        "c50": 2.15,
+        "snr": 23.6,
         "earlyTaps": 8,
         "matchedLen": 86880,
         "spliceLen": 345984,
         "spliceLayout": "insert",
         "wetLen": 86880,
-        "irLen": 55746,
+        "irLen": 84395,
         "eqBands": 8
       },
       "boom_lav": {
@@ -509,18 +509,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 0,
-        "sourceWpeDb": 30.74,
-        "solveMs": 622,
-        "rt60": 0.468,
-        "drr": 0.7,
-        "c50": 8.49,
-        "snr": 26,
+        "sourceWpeDb": 30.79,
+        "solveMs": 373,
+        "rt60": 0.783,
+        "drr": -0.91,
+        "c50": 5.27,
+        "snr": 25.3,
         "earlyTaps": 8,
         "matchedLen": 129120,
         "spliceLen": 283104,
         "spliceLayout": "cut",
         "wetLen": 129120,
-        "irLen": 27613,
+        "irLen": 48827,
         "eqBands": 8
       },
       "doc": {
@@ -530,18 +530,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 0,
-        "sourceWpeDb": 39.61,
-        "solveMs": 689,
-        "rt60": 0.733,
-        "drr": 3.87,
-        "c50": 9.84,
-        "snr": 26.8,
+        "sourceWpeDb": 39.64,
+        "solveMs": 399,
+        "rt60": 0.468,
+        "drr": 1.1,
+        "c50": 8.76,
+        "snr": 27.2,
         "earlyTaps": 8,
         "matchedLen": 102240,
         "spliceLen": 372384,
         "spliceLayout": "insert",
         "wetLen": 102240,
-        "irLen": 45194,
+        "irLen": 26723,
         "eqBands": 8
       }
     },
@@ -553,22 +553,22 @@
       "hasBwf": true,
       "deroomApplied": 1,
       "sourceWpeDb": 18,
-      "solveMs": 592,
-      "rt60": 0.927,
-      "drr": -0.7,
-      "c50": 4.99,
-      "snr": 28.3,
+      "solveMs": 420,
+      "rt60": 0.583,
+      "drr": -1,
+      "c50": 6.95,
+      "snr": 28.8,
       "earlyTaps": 8,
       "matchedLen": 57600,
       "spliceLen": 178944,
       "spliceLayout": "cut",
       "wetLen": 57600,
-      "irLen": 56304,
+      "irLen": 33191,
       "eqBands": 8
     },
     "rt60_slider_verified": {
-      "before": 0.733,
-      "scaled_150pct": 1.1
+      "before": 0.468,
+      "scaled_150pct": 0.702
     },
     "console_errors": [],
     "page_errors": []
@@ -696,18 +696,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 1,
-        "sourceWpeDb": 19.14,
-        "solveMs": 1890,
-        "rt60": 0.916,
-        "drr": -1.97,
-        "c50": 4,
-        "snr": 26.4,
+        "sourceWpeDb": 16.77,
+        "solveMs": 705,
+        "rt60": 1.294,
+        "drr": -0.73,
+        "c50": 2.15,
+        "snr": 23.6,
         "earlyTaps": 8,
         "matchedLen": 86880,
         "spliceLen": 345984,
         "spliceLayout": "insert",
         "wetLen": 86880,
-        "irLen": 55746,
+        "irLen": 84395,
         "eqBands": 8
       },
       "boom_lav": {
@@ -717,18 +717,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 0,
-        "sourceWpeDb": 30.74,
-        "solveMs": 358,
-        "rt60": 0.468,
-        "drr": 0.7,
-        "c50": 8.49,
-        "snr": 26,
+        "sourceWpeDb": 30.79,
+        "solveMs": 457,
+        "rt60": 0.783,
+        "drr": -0.91,
+        "c50": 5.27,
+        "snr": 25.3,
         "earlyTaps": 8,
         "matchedLen": 129120,
         "spliceLen": 283104,
         "spliceLayout": "cut",
         "wetLen": 129120,
-        "irLen": 27613,
+        "irLen": 48827,
         "eqBands": 8
       },
       "doc": {
@@ -738,18 +738,18 @@
         "channels": 1,
         "hasBwf": false,
         "deroomApplied": 0,
-        "sourceWpeDb": 39.61,
-        "solveMs": 707,
-        "rt60": 0.733,
-        "drr": 3.87,
-        "c50": 9.84,
-        "snr": 26.8,
+        "sourceWpeDb": 39.64,
+        "solveMs": 536,
+        "rt60": 0.468,
+        "drr": 1.1,
+        "c50": 8.76,
+        "snr": 27.2,
         "earlyTaps": 8,
         "matchedLen": 102240,
         "spliceLen": 372384,
         "spliceLayout": "insert",
         "wetLen": 102240,
-        "irLen": 45194,
+        "irLen": 26723,
         "eqBands": 8
       }
     },
@@ -761,39 +761,25 @@
       "hasBwf": true,
       "deroomApplied": 1,
       "sourceWpeDb": 18,
-      "solveMs": 400,
-      "rt60": 0.927,
-      "drr": -0.7,
-      "c50": 4.99,
-      "snr": 28.3,
+      "solveMs": 341,
+      "rt60": 0.583,
+      "drr": -1,
+      "c50": 6.95,
+      "snr": 28.8,
       "earlyTaps": 8,
       "matchedLen": 57600,
       "spliceLen": 178944,
       "spliceLayout": "cut",
       "wetLen": 57600,
-      "irLen": 56304,
+      "irLen": 33191,
       "eqBands": 8
     },
     "rt60_slider_verified": {
-      "before": 0.733,
-      "scaled_150pct": 1.1
+      "before": 0.468,
+      "scaled_150pct": 0.702
     },
     "console_errors": [],
     "page_errors": []
   },
-  "identical_downloads_across_viewports": true,
-  "review": {
-    "baseline": "v5-dsp-parity-baseline",
-    "verified": [
-      "All seven downloads match the pre-redesign bytes on both viewports.",
-      "All 18 Chromium monitor buffers have the pre-redesign SHA-256 values."
-    ],
-    "observations": {
-      "desktop": "The raw pickup has a separate hatch and a cloud. The matched strip keeps both splice boundaries in place. The classroom silence is flat and the matched bed is stippled. Matched inserts have one outline. All spectra share the +24 to \u221248 dB frame.",
-      "mobile": "The first screen includes playback, the full key plan and the first three index rows. ROOM TONE is 16 px below ADR on the custom clip. All six rulers fit. The BWF and two-channel indications remain visible above the exports."
-    },
-    "limitations": [
-      "Mobile WebKit and Chromium emulation. No physical iPhone check."
-    ]
-  }
+  "identical_downloads_across_viewports": true
 }

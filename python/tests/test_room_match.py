@@ -528,3 +528,52 @@ def test_v5_short_clip_eq_smoothness_and_physical_hf_rt60() -> None:
     assert rt[4000.0] <= mid + 1e-9
     assert rt[8000.0] <= 0.92 * rt[4000.0] + 1e-9
     assert "log_std" in res.profile.cues and "rip_u_db" in res.profile.cues
+
+
+def test_v6_real_dialogue_low_snr_pause_clap_and_hf_whine() -> None:
+    sr = 16000
+    rng = np.random.default_rng(101)
+    sp = _make_speech_like(4.2, sr, seed=102)
+    sp_adr = _make_speech_like(4.0, sr, seed=103)
+
+    # (a) Low-SNR (~10 dB) dry room must NOT hallucinate wet hall RT60 (>0.70 s) or negative DRR
+    low_snr_ref = sp + rng.standard_normal(sp.size) * 0.062
+    p_low = estimate_room_profile(low_snr_ref, sr)
+    assert p_low.ambient_snr_db < 13.0
+    assert p_low.rt60_speech_mean < 0.70, f"Low-SNR wet-hall hallucination: RT60={p_low.rt60_speech_mean:.3f}s"
+    assert p_low.drr_db >= 0.0, f"Low-SNR DRR collapse: {p_low.drr_db:.2f} dB"
+
+    # (b) Noisy-ADR pause-RMS conservation: energy-conserving bed_mix_scale prevents additive floor bloat
+    room_floor = np.convolve(rng.standard_normal(sp_adr.size), np.ones(12) / math.sqrt(12.0), mode="same")
+    noisy_adr = sp_adr + room_floor * 0.050
+    res_noisy = match_adr(low_snr_ref, noisy_adr, sr=sr, room_tone_duration_s=4.0, deroom_strength=0.0)
+    assert 0.35 <= res_noisy.bed_mix_scale < 0.85, f"Expected bed_mix_scale attenuation, got {res_noisy.bed_mix_scale:.3f}"
+    # Clean studio ADR keeps full room-tone bed (bed_mix_scale == 1.0)
+    clean_ref = sp + rng.standard_normal(sp.size) * 0.004
+    res_clean = match_adr(clean_ref, sp_adr, sr=sr, room_tone_duration_s=4.0)
+    assert res_clean.bed_mix_scale == 1.0
+
+    # (c) Isolated broadband table-clap impulse must NOT corrupt LTAS or speech RMS
+    clap_ref = clean_ref.copy()
+    clap_i = int(1.6 * sr)
+    clap_ref[clap_i : clap_i + 64] += rng.standard_normal(64) * 0.95 * np.exp(-np.arange(64) / 14.0)
+    p_clean = estimate_room_profile(clean_ref, sr)
+    p_clap = estimate_room_profile(clap_ref, sr)
+    ltas_shift = float(np.max(np.abs(p_clean.ltas_db - p_clap.ltas_db)))
+    assert ltas_shift < 1.5, f"Table-clap shifted LTAS by {ltas_shift:.2f} dB"
+
+    # (d) 5.85 kHz narrowband equipment whine behind strong 60 Hz HVAC rumble must survive room-tone synthesis
+    from scipy.fft import rfft, rfftfreq
+
+    freqs = np.linspace(0.0, sr * 0.5, 1025)
+    psd = np.full(1025, 1e-7, dtype=np.float64)
+    psd[(freqs >= 40.0) & (freqs <= 120.0)] = 5e-4
+    psd[int(np.argmin(np.abs(freqs - 5850.0)))] = 5e-5
+    bed = synthesize_room_tone(psd, freqs, ambient_rms=0.01, duration_s=4.0, sr=sr, seed=99)
+    sp_b = np.abs(rfft(bed[:4096])) ** 2
+    fb = rfftfreq(4096, 1.0 / sr)
+    whine_p = float(np.max(sp_b[np.abs(fb - 5850.0) <= 30.0]))
+    neigh_p = float(np.mean(sp_b[(np.abs(fb - 5850.0) > 30.0) & (np.abs(fb - 5850.0) <= 300.0)]))
+    prom_db = 10.0 * math.log10((whine_p + 1e-18) / (neigh_p + 1e-18))
+    assert prom_db > 10.0, f"5.85 kHz whine missed in room_tone_bed (prominence={prom_db:.2f} dB)"
+

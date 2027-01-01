@@ -431,19 +431,25 @@ def synthesize_room_tone(
     psd_grid = np.interp(freqs, ambient_freqs, np.maximum(ambient_psd, 0.0), left=0.0, right=0.0)
     psd_grid[0] = 0.0
 
-    # 1. Separate narrowband tonal hums (> +6 dB above local 15-bin median in 40..4000 Hz) from stochastic air
+    # 1. Separate narrowband tonal peaks (> +6 dB over 15-bin median in 40..min(8000, 0.45*sr) Hz)
     stoch_psd = psd_grid.copy()
-    tonal_bins: list[tuple[int, float]] = []
+    tonal_cands: list[tuple[float, int, float, float]] = []
     mean_psd = float(np.mean(psd_grid)) + 1e-18
+    f_tonal_max = min(8000.0, 0.45 * sr)
     for k in range(1, freqs.size - 1):
         fk = float(freqs[k])
-        if 40.0 <= fk <= 4000.0 and psd_grid[k] > mean_psd * 0.5:
+        if 40.0 <= fk <= f_tonal_max and psd_grid[k] > mean_psd * 1e-3:
             lo = max(1, k - 7)
             hi = min(freqs.size - 1, k + 8)
             med = float(np.median(psd_grid[lo:hi]))
             if psd_grid[k] > 4.0 * max(med, 1e-18):
-                tonal_bins.append((k, float(psd_grid[k] - med)))
-                stoch_psd[k] = med
+                prom = float(psd_grid[k]) / max(med, 1e-18)
+                tonal_cands.append((prom, k, float(psd_grid[k] - med), med))
+    tonal_cands.sort(key=lambda item: (-item[0], item[1]))
+    tonal_bins: list[tuple[int, float]] = []
+    for _, k, t_pow, med in tonal_cands[:16]:
+        tonal_bins.append((k, t_pow))
+        stoch_psd[k] = med
 
     mag_grid = np.sqrt(np.maximum(stoch_psd, 0.0))
 
@@ -525,6 +531,7 @@ class MatchResult:
     solve_time_ms: float
     deroom_applied: float = 0.0
     source_wpe_db: float = 40.0
+    bed_mix_scale: float = 1.0
 
 
 def match_adr(
@@ -606,10 +613,11 @@ def match_adr(
     wet_only *= gain
 
     bed_dur = room_tone_duration_s if room_tone_duration_s is not None else max(adr.size / float(sr), 1.0)
+    target_amb_rms = profile.ambient_rms * float(np.clip(room_tone_strength, 0.0, 2.0))
     room_tone = synthesize_room_tone(
         profile.ambient_psd,
         profile.ambient_freqs,
-        profile.ambient_rms * float(np.clip(room_tone_strength, 0.0, 2.0)),
+        target_amb_rms,
         duration_s=bed_dur,
         sr=sr,
         seed=seed + 17,
@@ -620,7 +628,23 @@ def match_adr(
         reps = int(math.ceil(adr.size / float(bed_for_mix.size)))
         bed_for_mix = np.tile(bed_for_mix, reps)[: adr.size]
 
-    matched = adr_eq_wet + bed_for_mix
+    # Energy-conserving mix: subtract verified stationary noise floor already carried by source ADR
+    bed_mix_scale = 1.0
+    frame_len_p = max(64, int(round(0.020 * sr)))
+    n_fp = adr_eq.size // frame_len_p
+    if n_fp >= 8 and target_amb_rms > 1e-8:
+        dir_scale = gain * ir_eff[0]
+        fp_src = np.mean((adr_eq[: n_fp * frame_len_p] * dir_scale).reshape(n_fp, frame_len_p) ** 2, axis=1)
+        fp_s = np.sort(fp_src)
+        sp_p = float(np.percentile(fp_s, 90))
+        k_low = max(2, int(round(0.04 * n_fp)))
+        p_low_src = float(np.mean(fp_s[:k_low]))
+        is_stationary_floor = fp_s[k_low - 1] <= 4.0 * max(float(fp_s[0]), 1e-18)
+        if is_stationary_floor and p_low_src < 0.04 * sp_p and (profile.ambient_snr_db < 26.0 or p_low_src > 0.004 * sp_p):
+            p_tgt = target_amb_rms * target_amb_rms
+            bed_mix_scale = max(0.35, math.sqrt(max(0.0, p_tgt - p_low_src) / max(p_tgt, 1e-18)))
+
+    matched = adr_eq_wet + bed_for_mix * bed_mix_scale
     pk = float(np.max(np.abs(matched)))
     if pk > 0.98:
         lim = 0.98 / pk
@@ -642,6 +666,7 @@ def match_adr(
         solve_time_ms=elapsed_ms,
         deroom_applied=deroom_applied,
         source_wpe_db=src_wpe_db,
+        bed_mix_scale=bed_mix_scale,
     )
 
 

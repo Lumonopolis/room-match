@@ -62,6 +62,52 @@ double median_vec(const std::vector<double>& v) {
     return percentile_vec(v, 50.0);
 }
 
+double percentile_masked(const std::vector<double>& v, const std::vector<uint8_t>& mask, double q) {
+    std::vector<double> sub;
+    sub.reserve(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (mask[i]) sub.push_back(v[i]);
+    }
+    return percentile_vec(sub.empty() ? v : sub, q);
+}
+
+std::vector<uint8_t> non_transient_mask(const double* power, size_t n_f, size_t n_bins,
+                                        const std::vector<double>& freqs,
+                                        const std::vector<double>& frame_db) {
+    double p90 = percentile_vec(frame_db, 90.0);
+    double hi_f = freqs.empty() ? 0.0 : std::min(7000.0, freqs.back() * 0.95);
+    std::vector<size_t> bm;
+    for (size_t k = 0; k < n_bins; ++k) {
+        if (freqs[k] >= 300.0 && freqs[k] <= hi_f) bm.push_back(k);
+    }
+    std::vector<uint8_t> keep(n_f, 1);
+    size_t keep_cnt = 0;
+    if (!bm.empty()) {
+        double inv_m = 1.0 / static_cast<double>(bm.size());
+        for (size_t f = 0; f < n_f; ++f) {
+            const double* row = power + f * n_bins;
+            double log_s = 0.0, lin_s = 0.0;
+            for (size_t k : bm) {
+                double p = row[k] + 1e-18;
+                log_s += std::log(p);
+                lin_s += p;
+            }
+            double sfm = std::exp(log_s * inv_m) / (lin_s * inv_m);
+            bool is_clap = (frame_db[f] > p90 + 6.0 && sfm > 0.06) || (frame_db[f] > p90 + 14.0);
+            keep[f] = is_clap ? 0 : 1;
+            if (!is_clap) ++keep_cnt;
+        }
+    } else {
+        for (size_t f = 0; f < n_f; ++f) {
+            bool is_clap = frame_db[f] > p90 + 14.0;
+            keep[f] = is_clap ? 0 : 1;
+            if (!is_clap) ++keep_cnt;
+        }
+    }
+    if (keep_cnt < 8) std::fill(keep.begin(), keep.end(), 1);
+    return keep;
+}
+
 std::vector<double> interp1d(const std::vector<double>& x_tgt, const std::vector<double>& xp,
                              const std::vector<double>& fp, double left_val, double right_val) {
     std::vector<double> out(x_tgt.size(), 0.0);
@@ -270,13 +316,14 @@ std::pair<double, double> nakatani_wpe_features(const std::vector<double>& x16, 
     double amb_sum = 1e-18;
     for (double v : amb_p) amb_sum += v;
     double n_db = 10.0 * std::log10(amb_sum);
-    double act_th = std::max(percentile_vec(fe_db, 95.0) - 16.0, n_db + 5.0);
+    auto keep_w = non_transient_mask(P.data(), n_f, n_bins, freqs, fe_db);
+    double act_th = std::max(percentile_masked(fe_db, keep_w, 95.0) - 16.0, n_db + 5.0);
 
     size_t n_t = n_f - start_t;
     std::vector<size_t> act_idx;
     act_idx.reserve(n_t);
     for (size_t t = 0; t < n_t; ++t) {
-        if (fe_db[start_t + t] >= act_th) act_idx.push_back(t);
+        if (fe_db[start_t + t] >= act_th && keep_w[start_t + t]) act_idx.push_back(t);
     }
     size_t n_act = act_idx.size();
     if (n_act < 8) return {18.0, 0.65};
@@ -554,13 +601,15 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
         fe_db[f] = 10.0 * std::log10(s);
     }
 
-    double p95 = percentile_vec(fe_db, 95.0);
+    auto freqs = rfft_freqs(n_fft, sr16);
+    auto keep_m = non_transient_mask(P.data(), n_f, n_bins, freqs, fe_db);
+    double p95 = percentile_masked(fe_db, keep_m, 95.0);
     std::vector<size_t> act20;
-    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= p95 - 20.0) act20.push_back(f);
+    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= p95 - 20.0 && keep_m[f]) act20.push_back(f);
     bool use_act20 = act20.size() > 16;
 
     std::vector<size_t> nz;
-    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= p95 - 28.0) nz.push_back(f);
+    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= p95 - 28.0 && keep_m[f]) nz.push_back(f);
     size_t i0 = nz.size() > 16 ? nz.front() : 0;
     size_t i1 = nz.size() > 16 ? nz.back() + 1 : n_f;
     size_t n_s = i1 - i0;
@@ -575,7 +624,6 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
         for (size_t k = 0; k < n_bins; ++k) amb_p[k] += P[row + k] / static_cast<double>(k2);
     }
 
-    auto freqs = rfft_freqs(n_fft, sr16);
     constexpr double bands[4][2] = {{250.0, 600.0}, {600.0, 1300.0}, {1300.0, 2600.0}, {2600.0, 4200.0}};
     constexpr double kern[4] = {0.2, 0.3, 0.3, 0.2};
     std::vector<double> env_cvs, log_stds, ml64, ml120, ml224;
@@ -585,6 +633,9 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
         for (size_t k = 0; k < n_bins; ++k) if (freqs[k] >= b[0] && freqs[k] <= b[1]) bm.push_back(k);
         if (bm.empty()) continue;
 
+        double I_amb = 0.0;
+        for (size_t k : bm) I_amb += amb_p[k];
+
         size_t n_ls = use_act20 ? act20.size() : n_f;
         std::vector<double> ls_vals(n_ls);
         double ls_mean = 0.0;
@@ -593,7 +644,8 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
             double s = 0.0;
             size_t row = f * n_bins;
             for (size_t k : bm) s += P[row + k];
-            ls_vals[idx] = 10.0 * std::log10(s + 1e-18);
+            double s_clean = std::max(s - 0.50 * I_amb, 0.20 * s + 1e-18);
+            ls_vals[idx] = 10.0 * std::log10(s_clean);
             ls_mean += ls_vals[idx];
         }
         ls_mean /= static_cast<double>(std::max<size_t>(n_ls, 1));
@@ -603,8 +655,6 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
 
         if (n_s < 40) continue;
         std::vector<double> I_b(n_s, 0.0);
-        double I_amb = 0.0;
-        for (size_t k : bm) I_amb += amb_p[k];
         double sum_I = 0.0;
         for (size_t t = 0; t < n_s; ++t) {
             double s = 0.0;
@@ -622,7 +672,7 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
         }
         env_cvs.push_back(std::sqrt(var_n / static_cast<double>(n_s)));
 
-        std::vector<double> I_db(n_s);
+        std::vector<double> I_db_raw(n_s), I_db(n_s);
         for (size_t t = 0; t < n_s; ++t) {
             double sm = 0.0;
             for (int j = 0; j < 4; ++j) {
@@ -631,10 +681,11 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
                 if (idx >= static_cast<int>(n_s)) idx = static_cast<int>(n_s) - 1;
                 sm += I_b[static_cast<size_t>(idx)] * kern[3 - j];
             }
-            I_db[t] = 10.0 * std::log10(sm + 1e-18);
+            I_db_raw[t] = 10.0 * std::log10(sm + 1e-18);
+            I_db[t] = 10.0 * std::log10(std::max(sm - 0.90 * I_amb, 0.02 * sm + 1e-18));
         }
         double n_b_db = 10.0 * std::log10(I_amb + 1e-18);
-        double pk_b = percentile_vec(I_db, 92.0);
+        double pk_b = percentile_vec(I_db_raw, 92.0);
 
         struct ScaleSpec { size_t step; size_t sub; std::vector<double>* out; };
         ScaleSpec specs[3] = {{8, 2, &ml64}, {15, 3, &ml120}, {28, 4, &ml224}};
@@ -645,7 +696,7 @@ MtfFeatures mtf_and_ml_decay(const StftComplex& Y, int sr16, double fallback_rt)
             double dt_s = static_cast<double>(sp.step * hop) / static_cast<double>(sr16);
             for (size_t t = 0; t < m; ++t) {
                 double diff = I_db[t + sp.step] - I_db[t];
-                if (!(I_db[t] >= pk_b - 22.0 && I_db[t + sp.step] >= n_b_db + 4.5 && diff < -2.0)) continue;
+                if (!(I_db_raw[t] >= pk_b - 22.0 && I_db_raw[t + sp.step] >= n_b_db + 4.5 && diff < -2.0)) continue;
                 bool mono = true;
                 for (size_t k = 0; k < sp.step; k += sp.sub) {
                     size_t kend = std::min(sp.step, k + sp.sub);
@@ -726,9 +777,10 @@ CepstrumFeatures cepstrum_and_ripple_4096(const std::vector<double>& x16, int sr
         for (size_t k = 0; k < n_bins; ++k) amb_p[k] += P.power[row + k] / static_cast<double>(k4);
     }
 
-    double act_th = percentile_vec(fe_db, 95.0) - 16.0;
+    auto keep_c = non_transient_mask(P.power.data(), n_f, n_bins, freqs, fe_db);
+    double act_th = percentile_masked(fe_db, keep_c, 95.0) - 16.0;
     std::vector<size_t> act_f;
-    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= act_th) act_f.push_back(f);
+    for (size_t f = 0; f < n_f; ++f) if (fe_db[f] >= act_th && keep_c[f]) act_f.push_back(f);
     if (act_f.size() < 4) {
         act_f.resize(n_f);
         std::iota(act_f.begin(), act_f.end(), 0);
@@ -814,7 +866,7 @@ CepstrumFeatures cepstrum_and_ripple_4096(const std::vector<double>& x16, int sr
         if (((a >> 2) & 1u) == 0) idx_a.push_back(act_f[a]);
         else idx_b.push_back(act_f[a]);
     }
-    double rip_u_v = std::max(r_var, 0.02);
+    double rip_u_v = std::max(r_var, 0.63);
     if (idx_a.size() >= 2 && idx_b.size() >= 2) {
         std::vector<double> sa(hi_bins.size(), 0.0), sb(hi_bins.size(), 0.0);
         double inv_ma = 1.0 / static_cast<double>(idx_a.size());
@@ -836,7 +888,7 @@ CepstrumFeatures cepstrum_and_ripple_4096(const std::vector<double>& x16, int sr
             c_sum += (sa[i] - sma[i]) * (sb[i] - smb[i]);
             ++c_cnt;
         }
-        rip_u_v = std::max(c_sum / static_cast<double>(std::max<size_t>(c_cnt, 1)), 0.02);
+        rip_u_v = std::max(c_sum / static_cast<double>(std::max<size_t>(c_cnt, 1)), 0.63);
     }
 
     // Causal minimum-phase homomorphic early reflections (2.8..56 ms, SNR-gated 100..5800 Hz)
@@ -1103,12 +1155,13 @@ double active_speech_rms(const std::vector<double>& audio, int sr, double ambien
         f_pow[f] = s / static_cast<double>(frame_len);
     }
     double p95 = percentile_vec(f_pow, 95.0);
+    double hi_cap = std::max(p95 * 16.0, 1e-18);
     double thresh = std::max(p95 * std::pow(10.0, -18.0 / 10.0), ambient_rms * ambient_rms * 4.0);
     double sum_act = 0.0, sum_all = 0.0;
     size_t cnt_act = 0;
     for (double p : f_pow) {
         sum_all += p;
-        if (p >= thresh) {
+        if (p >= thresh && p <= hi_cap) {
             sum_act += p;
             ++cnt_act;
         }
@@ -1136,9 +1189,10 @@ static double compute_third_octave_ltas_from_stft(const StftPower& st, int sr,
             for (size_t k = 0; k < n_bins; ++k) s += st.power[f * n_bins + k];
             fe_db[f] = 10.0 * std::log10(s);
         }
-        double th = percentile_vec(fe_db, 95.0) - 18.0;
+        auto keep_l = non_transient_mask(st.power.data(), n_f, n_bins, freqs, fe_db);
+        double th = percentile_masked(fe_db, keep_l, 95.0) - 18.0;
         local_mask.resize(n_f);
-        for (size_t f = 0; f < n_f; ++f) local_mask[f] = fe_db[f] >= th ? 1 : 0;
+        for (size_t f = 0; f < n_f; ++f) local_mask[f] = (fe_db[f] >= th && keep_l[f]) ? 1 : 0;
         mask = &local_mask;
     }
 
@@ -1159,7 +1213,8 @@ static double compute_third_octave_ltas_from_stft(const StftPower& st, int sr,
     bool has_amb = ambient_psd && ambient_psd->size() == n_bins;
     std::vector<double> frame_db(act_f.size());
     size_t half_start = act_f.size() / 2;
-    size_t top_cnt = std::max<size_t>(1, act_f.size() - half_start);
+    size_t hi_end = std::min(act_f.size(), std::max(half_start + 1, static_cast<size_t>(std::llround(0.92 * static_cast<double>(act_f.size())))));
+    size_t top_cnt = std::max<size_t>(1, hi_end - half_start);
 
     for (size_t i = 0; i < out_freqs.size(); ++i) {
         double fc = out_freqs[i];
@@ -1189,7 +1244,7 @@ static double compute_third_octave_ltas_from_stft(const StftPower& st, int sr,
         }
         std::sort(frame_db.begin(), frame_db.end());
         double sum_db = 0.0;
-        for (size_t a = half_start; a < act_f.size(); ++a) sum_db += frame_db[a];
+        for (size_t a = half_start; a < hi_end; ++a) sum_db += frame_db[a];
         out_db[i] = sum_db / static_cast<double>(top_cnt);
     }
     return active_s;
@@ -1232,11 +1287,12 @@ RoomProfile estimate_room_profile(const std::vector<double>& ref_audio_in, int s
         fe_a[f] = s;
         fe_a_db[f] = 10.0 * std::log10(s);
     }
-    double p95 = percentile_vec(fe_a_db, 95.0);
     double p10 = percentile_vec(fe_a_db, 10.0);
+    auto keep_nt = non_transient_mask(st_amb.power.data(), nf_a, nb_a, amb_freqs, fe_a_db);
+    double p95 = percentile_masked(fe_a_db, keep_nt, 95.0);
     double sp_th = std::max(p10 + 7.5, p95 - 18.0);
     std::vector<uint8_t> sp_mask(nf_a);
-    for (size_t f = 0; f < nf_a; ++f) sp_mask[f] = fe_a_db[f] >= sp_th ? 1 : 0;
+    for (size_t f = 0; f < nf_a; ++f) sp_mask[f] = (fe_a_db[f] >= sp_th && keep_nt[f]) ? 1 : 0;
 
     std::vector<size_t> ord_a(nf_a);
     std::iota(ord_a.begin(), ord_a.end(), 0);
@@ -1387,21 +1443,27 @@ RoomProfile estimate_room_profile(const std::vector<double>& ref_audio_in, int s
     auto mtf = mtf_and_ml_decay(st512, sr16, po_speech);
     auto cep = cepstrum_and_ripple_4096(x16, sr16);
 
+    double amb_snr_db = 20.0 * std::log10(std::max(sp_rms, 1e-8) / std::max(amb_rms, 1e-8));
+    double snr_conf = clamp_d((amb_snr_db - 8.0) / 10.0, 0.0, 1.0);
+    double log_std_eff = mtf.log_std + 2.2 * (1.0 - snr_conf);
+    double wpe48_eff = wpe48_db + 4.5 * (1.0 - snr_conf);
+
     double ln_ml64 = std::log(std::max(mtf.rt_ml64, 0.05));
     double ln_ml120 = std::log(std::max(mtf.rt_ml120, 0.05));
 
     double c50_db = clamp_d(-9.00604 + 0.55530 * cep.rip_u_db - 2.24959 * ln_ml64 -
-                                2.64308 * ln_ml120 + 0.82776 * mtf.log_std +
-                                0.85160 * wpe48_db,
+                                2.64308 * ln_ml120 + 0.82776 * log_std_eff +
+                                0.85160 * wpe48_eff,
                             -6.0, 26.0);
     double drr_raw = -8.83272 + 0.73702 * cep.rip_u_db - 1.06324 * ln_ml64 -
-                     1.24711 * ln_ml120 + 1.46678 * mtf.log_std +
-                     0.22832 * wpe48_db;
-    double drr_db = clamp_d(std::min(drr_raw, c50_db - 0.5), -11.0, 14.0);
+                     1.24711 * ln_ml120 + 1.46678 * log_std_eff +
+                     0.22832 * wpe48_eff;
+    double drr_min_snr = 2.0 * (1.0 - snr_conf) - 11.0 * snr_conf;
+    double drr_db = clamp_d(std::max(std::min(drr_raw, c50_db - 0.5), drr_min_snr), -11.0, 14.0);
 
     double rt_short = 0.70 * po_speech + 0.30 * (0.543 * rt_wpe);
     double rt_long = 0.702 * mtf.rt_ml224;
-    double w_hall = clamp_d((8.0 - c50_db) / 7.5, 0.0, 0.85);
+    double w_hall = clamp_d((8.0 - c50_db) / 7.5, 0.0, 0.85) * std::pow(snr_conf, 1.5);
     double rt_fused = (1.0 - w_hall) * rt_short + w_hall * std::max(rt_short, rt_long);
     double scale_rt = rt_fused / std::max(po_speech, 0.08);
 
@@ -2043,23 +2105,34 @@ std::vector<double> synthesize_room_tone(const std::vector<double>& ambient_psd,
     for (double& v : psd_grid) if (v < 0.0) v = 0.0;
 
     std::vector<double> stoch_psd = psd_grid;
-    std::vector<std::pair<size_t, double>> tonal_bins;
+    struct TonalCand { double prom; size_t k; double t_pow; double med; };
+    std::vector<TonalCand> tonal_cands;
     double mean_psd = 1e-18;
     for (double v : psd_grid) mean_psd += v;
     mean_psd /= static_cast<double>(bins);
+    double f_tonal_max = std::min(8000.0, 0.45 * static_cast<double>(sr));
     std::vector<double> tmp;
     for (size_t k = 1; k + 1 < bins; ++k) {
-        if (freqs[k] >= 40.0 && freqs[k] <= 4000.0 && psd_grid[k] > mean_psd * 0.5) {
+        if (freqs[k] >= 40.0 && freqs[k] <= f_tonal_max && psd_grid[k] > mean_psd * 1e-3) {
             size_t lo = k > 7 ? k - 7 : 1;
             size_t hi = std::min(bins - 1, k + 8);
             tmp.assign(psd_grid.begin() + static_cast<std::ptrdiff_t>(lo),
                        psd_grid.begin() + static_cast<std::ptrdiff_t>(hi));
             double med = median_vec(tmp);
             if (psd_grid[k] > 4.0 * std::max(med, 1e-18)) {
-                tonal_bins.push_back({k, psd_grid[k] - med});
-                stoch_psd[k] = med;
+                tonal_cands.push_back({psd_grid[k] / std::max(med, 1e-18), k, psd_grid[k] - med, med});
             }
         }
+    }
+    std::sort(tonal_cands.begin(), tonal_cands.end(), [](const TonalCand& a, const TonalCand& b) {
+        if (a.prom != b.prom) return a.prom > b.prom;
+        return a.k < b.k;
+    });
+    std::vector<std::pair<size_t, double>> tonal_bins;
+    size_t n_pick = std::min<size_t>(16, tonal_cands.size());
+    for (size_t ti = 0; ti < n_pick; ++ti) {
+        tonal_bins.push_back({tonal_cands[ti].k, tonal_cands[ti].t_pow});
+        stoch_psd[tonal_cands[ti].k] = tonal_cands[ti].med;
     }
 
     std::vector<double> mag_grid(bins);
@@ -2206,15 +2279,50 @@ MatchResult match_adr(const std::vector<double>& ref_audio,
     double bed_dur = opts.room_tone_duration_s > 0.0
                          ? opts.room_tone_duration_s
                          : std::max(static_cast<double>(adr.size()) / static_cast<double>(sr), 1.0);
+    double target_amb_rms = prof.ambient_rms * clamp_d(opts.room_tone_strength, 0.0, 2.0);
     res.room_tone_bed = synthesize_room_tone(
         prof.ambient_psd, prof.ambient_freqs,
-        prof.ambient_rms * clamp_d(opts.room_tone_strength, 0.0, 2.0),
+        target_amb_rms,
         bed_dur, sr, opts.seed + 17, prof.ambient_mod_db);
+
+    double bed_mix_scale = 1.0;
+    size_t frame_len_p = std::max<size_t>(64, static_cast<size_t>(std::llround(0.020 * sr)));
+    size_t n_fp = adr_eq.size() / frame_len_p;
+    if (n_fp >= 8 && target_amb_rms > 1e-8) {
+        double dir_scale = gain * ir_eff[0];
+        std::vector<double> fp_s(n_fp);
+        for (size_t f = 0; f < n_fp; ++f) {
+            double s = 0.0;
+            const double* p = adr_eq.data() + f * frame_len_p;
+            for (size_t i = 0; i < frame_len_p; ++i) {
+                double v = p[i] * dir_scale;
+                s += v * v;
+            }
+            fp_s[f] = s / static_cast<double>(frame_len_p);
+        }
+        std::sort(fp_s.begin(), fp_s.end());
+        double idx90 = 0.90 * static_cast<double>(n_fp - 1);
+        size_t lo90 = static_cast<size_t>(std::floor(idx90));
+        size_t hi90 = std::min(n_fp - 1, lo90 + 1);
+        double frac90 = idx90 - static_cast<double>(lo90);
+        double sp_p = fp_s[lo90] * (1.0 - frac90) + fp_s[hi90] * frac90;
+        size_t k_low = std::max<size_t>(2, static_cast<size_t>(std::llround(0.04 * static_cast<double>(n_fp))));
+        double p_low_src = 0.0;
+        for (size_t i = 0; i < k_low; ++i) p_low_src += fp_s[i];
+        p_low_src /= static_cast<double>(k_low);
+        bool is_stationary_floor = fp_s[k_low - 1] <= 4.0 * std::max(fp_s[0], 1e-18);
+        if (is_stationary_floor && p_low_src < 0.04 * sp_p &&
+            (prof.ambient_snr_db < 26.0 || p_low_src > 0.004 * sp_p)) {
+            double p_tgt = target_amb_rms * target_amb_rms;
+            bed_mix_scale = std::max(0.35, std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18)));
+        }
+    }
+    res.bed_mix_scale = bed_mix_scale;
 
     res.matched_audio.resize(adr.size());
     double pk = 0.0;
     for (size_t i = 0; i < adr.size(); ++i) {
-        double v = adr_eq_wet[i] + res.room_tone_bed[i % res.room_tone_bed.size()];
+        double v = adr_eq_wet[i] + res.room_tone_bed[i % res.room_tone_bed.size()] * bed_mix_scale;
         res.matched_audio[i] = v;
         pk = std::max(pk, std::abs(v));
     }

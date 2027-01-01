@@ -15,7 +15,9 @@ Open-source (MIT) tool to match dry or boxy ADR dialogue, bedroom pickups, and b
 - **Native DAW plugins (`plugin/`):** C++17 `CLAP`, `VST3`, `AUv2`, and `ARA2` plugins with sidechain Learn and live `De-Room`, `EQ`, `Reverb`, `Tone`, `RT60`, and `DRR` controls.
 - **Post-production exports:** `48 kHz 24-bit` matched WAV and 100% wet parallel stem (preserving BWF `bext` `TimeReference` and 2-ch Boom+Lav tracks), room IR `.wav`, 8-band parametric EQ (`.json`, plus `--eq-csv` in CLI), 60 s room tone `.wav`, and CLI `batch` folder matching.
 
-## Benchmarks (Held-Out Real Rooms)
-- Dry ADR (`n = 28` MIT + OpenAIR rooms): `0.344` Log-Mel L1 (`-70.6%` vs EQ-only, `15.5%` subband RT60 error, `304 ms` Python solve for a 10 s clip).
-- Boxy pickup dereverb + re-room (`n = 20` room pairs): cuts Log-Mel L1 from `0.813` raw / `0.574` without dereverb to `0.483`.
-- License: MIT for code; SIL OFL 1.1 (Newsreader) and LGPL 3.0 with font exception (osifont) for Studio fonts; CC-BY 4.0 for MIT IR Survey, LibriSpeech, and OpenAIR York audio.
+## Benchmarks (Held-Out Real Rooms & Real Simultaneous Dialogue)
+- Primary-verified open-license held-out rooms (`n = 20` `Lumonopolis/openrir-ccby` `CC-BY-4.0 / MIT` rooms + `LibriSpeech`): `0.371` Log-Mel L1 (`-69.7%` vs EQ-only, `-34.3%` vs EQ+tone, `18/20` wins vs EQ+fixed-reverb, `19.3%` subband RT60 error).
+- Real simultaneous location dialogue (`n = 24` AMI IHM->SDM + ICSI Headset->PZM): `0.467` Log-Mel L1 (`17/24` wins vs EQ+fixed-reverb+tone; `0.448` on AMI `n = 16`, beating both EQ+tone and EQ+fixed-reverb+tone).
+- Legacy held-out dry ADR (`n = 28`, local research eval): `0.344` Log-Mel L1 (`-70.7%` vs EQ-only, `15.5%` subband RT60 error, `0.378` on 48 kHz 2.0 s short splices).
+- Boxy pickup dereverb + re-room (`n = 20` room pairs): cuts Log-Mel L1 from `0.813` raw / `0.568` without dereverb to `0.481` (`19/20` wins).
+- License: MIT for code; SIL OFL 1.1 (Newsreader) and LGPL 3.0 with font exception (osifont) for Studio fonts; CC-BY-4.0 / MIT (`Lumonopolis/openrir-ccby` and OpenSLR LibriSpeech `test-clean`) for all shipped demo and showcase audio. Legacy MIT IR Survey and mixed-license OpenAIR evaluation corpora are local research-evaluation only and are never redistributed.

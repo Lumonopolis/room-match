@@ -1,7 +1,7 @@
-# Heavy downloaded benchmark corpora (reproducible via scripts, CC-BY 4.0)
+# Heavy downloaded benchmark corpora (reproducible via bench/fetch_corpora.py; never committed)
 bench/data_cache/
 
-# Whitelist curated compact CC-BY 4.0 playable demo & Studio presets
+# Whitelist curated compact CC-BY-4.0 playable demo & Studio presets (OpenRIR-CCBY + LibriSpeech)
 !docs/assets/ab-demo.mp3
 !docs/assets/showcase-demo.mp3
 !web/public/demos/*.mp3

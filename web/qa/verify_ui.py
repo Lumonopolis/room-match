@@ -161,10 +161,12 @@ def exercise(page: Page, url: str, mobile: bool, directory: Path) -> tuple[dict,
         steps.append(dict(action=action, status="pass", assertions=list(assertions), **evidence))
 
     def capture(suffix="", full=False):
-        path = ASSETS_DIR / f"studio-{device}{suffix}.png"
+        canonical = (device == "desktop" and suffix == "-adr") or (device == "mobile" and suffix == "-first")
+        path = (ASSETS_DIR if canonical else directory) / f"studio-{device}{suffix}.png"
         page.evaluate("scrollTo(0,0)")
         page.screenshot(path=path, full_page=full, animations="disabled")
-        captures.append(path.relative_to(ROOT).as_posix())
+        if canonical:
+            captures.append(path.relative_to(ROOT).as_posix())
 
     def preset(name):
         if name != "adr":
@@ -310,7 +312,7 @@ def exercise(page: Page, url: str, mobile: bool, directory: Path) -> tuple[dict,
     for control, key in [("wav", "matched_wav"), ("wet", "wet_wav"), ("ir", "ir_wav"),
                          ("eq", "eq_json"), ("tone", "tone60_wav")]:
         export(control, key)
-    record("Download five foyer exports", "48 kHz / 24-bit WAV", "60 s tone", "Eight-band EQ v1")
+    record("Download five office exports", "48 kHz / 24-bit WAV", "60 s tone", "Eight-band EQ v1")
 
     bwf, short = make_inputs(directory)
     choose("#load-ref", "ref-file", short)
@@ -319,7 +321,7 @@ def exercise(page: Page, url: str, mobile: bool, directory: Path) -> tuple[dict,
     choose("#load-adr", "adr-file", short)
     page.wait_for_function("document.querySelector('#status').textContent.includes('0.1')")
     assert page.evaluate("window.__roomMatchState.preset") == "doc"
-    record("Submit a 50 ms clip to each picker", "Both minimum durations announced", "Foyer retained")
+    record("Submit a 50 ms clip to each picker", "Both minimum durations announced", "Office retained")
 
     if mobile:
         choose("#load-adr", "adr-file", bwf)
@@ -347,7 +349,7 @@ def exercise(page: Page, url: str, mobile: bool, directory: Path) -> tuple[dict,
         record("Drop files on both frames", "Release to load", "Reference duration check applies on drop")
     activate("button[data-preset=adr]")
     page.wait_for_function("window.__roomMatchState.preset === 'adr' && !window.__roomMatchState.hasBwf")
-    record("Return to stairwell", "Custom BWF cleared")
+    record("Return to lecture hall", "Custom BWF cleared")
     assert not page_errors and not console_errors, (page_errors, console_errors)
     summary = dict(layout=layout, presets=presets, custom=custom,
                    rt60_slider_verified=dict(before=rt_before, scaled_150pct=rt_scaled),

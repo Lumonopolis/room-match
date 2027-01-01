@@ -51,6 +51,20 @@ def stft_power(audio: np.ndarray, n_fft: int, hop: int) -> np.ndarray:
     return (spec.real * spec.real + spec.imag * spec.imag) / max(win_norm, 1e-12)
 
 
+def _non_transient_mask(P: np.ndarray, freqs: np.ndarray, frame_db: np.ndarray) -> np.ndarray:
+    """Reject isolated broadband impulse spikes (table claps, mic hits) without clipping loud vowels."""
+    p90 = float(np.percentile(frame_db, 90))
+    bm = (freqs >= 300.0) & (freqs <= min(7000.0, float(freqs[-1]) * 0.95))
+    if np.any(bm):
+        Pb = P[:, bm] + 1e-18
+        sfm = np.exp(np.mean(np.log(Pb), axis=1)) / np.mean(Pb, axis=1)
+        is_clap = ((frame_db > p90 + 6.0) & (sfm > 0.06)) | (frame_db > p90 + 14.0)
+    else:
+        is_clap = frame_db > p90 + 14.0
+    keep = ~is_clap
+    return keep if int(np.sum(keep)) >= 8 else np.ones(frame_db.size, dtype=bool)
+
+
 def active_speech_rms(audio: np.ndarray, sr: int, ambient_rms: float = 0.0) -> float:
     """Measure active time-domain speech RMS (20 ms frames within 18 dB of p95, ambient power subtracted)."""
     x = _sanitize_audio(audio)
@@ -62,8 +76,9 @@ def active_speech_rms(audio: np.ndarray, sr: int, ambient_rms: float = 0.0) -> f
     frames = x[: n_f * frame_len].reshape(n_f, frame_len)
     f_pow = np.mean(frames * frames, axis=1)
     p95 = float(np.percentile(f_pow, 95))
+    hi_cap = max(p95 * 16.0, 1e-18)
     thresh = max(p95 * (10.0 ** (-18.0 / 10.0)), ambient_rms * ambient_rms * 4.0)
-    act = f_pow >= thresh
+    act = (f_pow >= thresh) & (f_pow <= hi_cap)
     mean_p = float(np.mean(f_pow[act])) if np.any(act) else float(np.mean(f_pow))
     return math.sqrt(max(mean_p - ambient_rms * ambient_rms, mean_p * 0.1, 1e-12))
 
@@ -196,10 +211,11 @@ def estimate_ambient_and_speech(
     frame_energy = np.sum(P, axis=1) + 1e-18
     frame_db = 10.0 * np.log10(frame_energy)
 
-    p95 = float(np.percentile(frame_db, 95))
     p10 = float(np.percentile(frame_db, 10))
+    keep_nt = _non_transient_mask(P, freqs, frame_db)
+    p95 = float(np.percentile(frame_db[keep_nt], 95))
     speech_thresh = max(p10 + 7.5, p95 - 18.0)
-    speech_mask = frame_db >= speech_thresh
+    speech_mask = (frame_db >= speech_thresh) & keep_nt
 
     # Combine quietest-6% broadband frames with per-bin 5-frame minimum-statistics floor (sibilant-spike immune)
     order = np.argsort(frame_db)
@@ -247,7 +263,9 @@ def _compute_third_octave_ltas_with_dur(
 
     if speech_mask is None or speech_mask.size != P.shape[0]:
         fe_db = 10.0 * np.log10(np.sum(P, axis=1) + 1e-18)
-        speech_mask = fe_db >= (float(np.percentile(fe_db, 95)) - 18.0)
+        keep_l = _non_transient_mask(P, freqs, fe_db)
+        p95_l = float(np.percentile(fe_db[keep_l], 95))
+        speech_mask = (fe_db >= (p95_l - 18.0)) & keep_l
 
     active = P[speech_mask] if np.any(speech_mask) else P
     active_s = float(active.shape[0] * hop) / float(sr)
@@ -257,6 +275,8 @@ def _compute_third_octave_ltas_with_dur(
     valid_fcs = [fc for fc in THIRD_OCTAVE_BANDS if fc * (2.0 ** (1.0 / 6.0)) < sr * 0.47]
     band_db = np.zeros(len(valid_fcs), dtype=np.float64)
     fac = 2.0 ** (1.0 / 6.0)
+    lo_idx = active.shape[0] // 2
+    hi_idx = max(lo_idx + 1, int(round(0.92 * active.shape[0])))
     for i, fc in enumerate(valid_fcs):
         m = (freqs >= fc / fac) & (freqs <= fc * fac)
         if not np.any(m):
@@ -265,7 +285,7 @@ def _compute_third_octave_ltas_with_dur(
         else:
             bp = np.mean(active[:, m], axis=1)
         db_sorted = np.sort(10.0 * np.log10(np.maximum(bp, 1e-18)))
-        band_db[i] = float(np.mean(db_sorted[db_sorted.size // 2 :]))
+        band_db[i] = float(np.mean(db_sorted[lo_idx:hi_idx]))
 
     return np.array(valid_fcs, dtype=np.float64), band_db, active_s
 
@@ -391,7 +411,9 @@ def _nakatani_wpe_features(
     amb_p = np.mean(P[np.argsort(fe)[:k_low]], axis=0)
     fe_db = 10.0 * np.log10(fe + 1e-18)
     n_db = 10.0 * np.log10(float(np.sum(amb_p)) + 1e-18)
-    act = fe_db >= max(float(np.percentile(fe_db, 95)) - 16.0, n_db + 5.0)
+    keep_w = _non_transient_mask(P, freqs, fe_db)
+    p95_w = float(np.percentile(fe_db[keep_w], 95))
+    act = (fe_db >= max(p95_w - 16.0, n_db + 5.0)) & keep_w
 
     vm = np.flatnonzero((freqs >= 250.0) & (freqs <= 4000.0))
     t_idx = np.arange(start_t, n_f)
@@ -448,9 +470,10 @@ def _mtf_and_ml_decay(x16: np.ndarray, sr16: int, fallback_rt: float) -> tuple[f
     freqs = rfftfreq(n_fft, 1.0 / sr16)
     fe = np.sum(P, axis=1) + 1e-18
     fe_db = 10.0 * np.log10(fe)
-    p95 = float(np.percentile(fe_db, 95))
-    act_mask = fe_db >= (p95 - 20.0)
-    nz = np.flatnonzero(fe_db >= p95 - 28.0)
+    keep_m = _non_transient_mask(P, freqs, fe_db)
+    p95 = float(np.percentile(fe_db[keep_m], 95))
+    act_mask = (fe_db >= (p95 - 20.0)) & keep_m
+    nz = np.flatnonzero((fe_db >= p95 - 28.0) & keep_m)
     i0 = int(nz[0]) if nz.size > 16 else 0
     i1 = int(nz[-1]) + 1 if nz.size > 16 else fe.size
     Ps = P[i0:i1]
@@ -470,26 +493,28 @@ def _mtf_and_ml_decay(x16: np.ndarray, sr16: int, fallback_rt: float) -> tuple[f
         if not np.any(bm):
             continue
         I_full = np.sum(P[:, bm], axis=1)
+        I_amb = float(np.sum(amb_p[bm]))
         I_act = I_full[act_mask] if int(np.sum(act_mask)) > 16 else I_full
-        log_stds.append(float(np.std(10.0 * np.log10(I_act + 1e-18))))
+        I_act_clean = np.maximum(I_act - 0.50 * I_amb, 0.20 * I_act + 1e-18)
+        log_stds.append(float(np.std(10.0 * np.log10(I_act_clean))))
 
         I_b = np.sum(Ps[:, bm], axis=1)
-        I_amb = float(np.sum(amb_p[bm]))
         mean_I = float(np.mean(I_b)) + 1e-18
         if mean_I < I_amb * 3.0 or n_s < 40:
             continue
         env_cvs.append(float(np.std(I_b / mean_I)))
 
         I_sm = np.convolve(np.pad(I_b, 2, mode="edge"), kern, mode="valid")[:n_s]
-        Idb = 10.0 * np.log10(I_sm + 1e-18)
+        Idb_raw = 10.0 * np.log10(I_sm + 1e-18)
+        Idb = 10.0 * np.log10(np.maximum(I_sm - 0.90 * I_amb, 0.02 * I_sm + 1e-18))
         n_b_db = 10.0 * np.log10(I_amb + 1e-18)
-        pk_b = float(np.percentile(Idb, 92))
+        pk_b = float(np.percentile(Idb_raw, 92))
 
         for step_f, sub_s, out_list in ((8, 2, ml_64), (15, 3, ml_120), (28, 4, ml_224)):
             if n_s <= step_f + 4:
                 continue
             diffs = Idb[step_f:] - Idb[:-step_f]
-            valid = (Idb[:-step_f] >= pk_b - 22.0) & (Idb[step_f:] >= n_b_db + 4.5) & (diffs < -2.0)
+            valid = (Idb_raw[:-step_f] >= pk_b - 22.0) & (Idb_raw[step_f:] >= n_b_db + 4.5) & (diffs < -2.0)
             mono = np.ones(diffs.size, dtype=bool)
             for k in range(0, step_f, sub_s):
                 k_end = min(step_f, k + sub_s)
@@ -519,7 +544,9 @@ def _cepstrum_and_ripple_4096(
     k4 = max(2, int(round(0.04 * fe.size)))
     amb_p = np.mean(P[np.argsort(fe)[:k4]], axis=0)
     fe_db = 10.0 * np.log10(fe + 1e-18)
-    act = fe_db >= (float(np.percentile(fe_db, 95)) - 16.0)
+    keep_c = _non_transient_mask(P, freqs, fe_db)
+    p95_c = float(np.percentile(fe_db[keep_c], 95))
+    act = (fe_db >= (p95_c - 16.0)) & keep_c
     P_act = P[act] if int(np.sum(act)) >= 4 else P
     mean_p = np.mean(P_act, axis=0)
     L_frames = 10.0 * np.log10(P_act + 1e-18)
@@ -564,9 +591,9 @@ def _cepstrum_and_ripple_4096(
         SB = np.mean(L_frames[mB], axis=0)[m_hi]
         rA = SA - np.convolve(np.pad(SA, wb80 // 2, mode="edge"), np.ones(wb80) / float(wb80), mode="valid")
         rB = SB - np.convolve(np.pad(SB, wb80 // 2, mode="edge"), np.ones(wb80) / float(wb80), mode="valid")
-        rip_u_v = max(float(np.mean((rA * rB)[ok_hi])), 0.02)
+        rip_u_v = max(float(np.mean((rA * rB)[ok_hi])), 0.63)
     else:
-        rip_u_v = max(float(np.var((sb_hi - sm80)[ok_hi])), 0.02)
+        rip_u_v = max(float(np.var((sb_hi - sm80)[ok_hi])), 0.63)
     rip_u_db = float(-10.0 * math.log10(rip_u_v))
 
     # Causal minimum-phase homomorphic early reflections (2.8..56 ms, SNR-gated 100..5800 Hz; strictly ISO-3382 early)
@@ -735,7 +762,13 @@ def estimate_room_profile(ref_audio: np.ndarray, sr: int) -> RoomProfile:
         _cepstrum_and_ripple_4096(x16, sr16)
     )
 
-    # Strictly-positive-sign duration-invariant NNLS physics laws (calibrated on disjoint dev + diffuse halls)
+    ambient_rms_db = float(20.0 * math.log10(max(ambient_rms, 1e-8)))
+    ambient_snr_db = float(20.0 * math.log10(max(speech_rms, 1e-8) / max(ambient_rms, 1e-8)))
+    snr_conf = float(np.clip((ambient_snr_db - 8.0) / 10.0, 0.0, 1.0))
+    log_std_eff = log_std + 2.2 * (1.0 - snr_conf)
+    wpe48_eff = wpe48_db + 4.5 * (1.0 - snr_conf)
+
+    # Strictly-positive-sign duration-invariant NNLS physics laws with low-SNR confidence gating
     ln_ml64 = math.log(max(rt_ml64, 0.05))
     ln_ml120 = math.log(max(rt_ml120, 0.05))
 
@@ -745,8 +778,8 @@ def estimate_room_profile(ref_audio: np.ndarray, sr: int) -> RoomProfile:
             + 0.55530 * rip_u_db
             - 2.24959 * ln_ml64
             - 2.64308 * ln_ml120
-            + 0.82776 * log_std
-            + 0.85160 * wpe48_db,
+            + 0.82776 * log_std_eff
+            + 0.85160 * wpe48_eff,
             -6.0,
             26.0,
         )
@@ -756,16 +789,17 @@ def estimate_room_profile(ref_audio: np.ndarray, sr: int) -> RoomProfile:
         + 0.73702 * rip_u_db
         - 1.06324 * ln_ml64
         - 1.24711 * ln_ml120
-        + 1.46678 * log_std
-        + 0.22832 * wpe48_db
+        + 1.46678 * log_std_eff
+        + 0.22832 * wpe48_eff
     )
-    # Physical conservation ceiling: DRR cannot exceed C50
-    drr_db = float(np.clip(min(drr_raw, c50_db - 0.5), -11.0, 14.0))
+    # Physical conservation ceiling + low-SNR uncertainty floor (unchanged for SNR >= 18 dB)
+    drr_min_snr = 2.0 * (1.0 - snr_conf) - 11.0 * snr_conf
+    drr_db = float(np.clip(max(min(drr_raw, c50_db - 0.5), drr_min_snr), -11.0, 14.0))
 
-    # C50-gated hall-aware RT60 fusion + physical Sabine/ISO-9613 HF absorption bounds
+    # C50-gated hall-aware RT60 fusion (SNR-damped below 18 dB) + Sabine/ISO-9613 HF bounds
     rt_short = 0.70 * po_speech + 0.30 * (0.543 * rt_wpe_s)
     rt_long = 0.702 * rt_ml224
-    w_hall = float(np.clip((8.0 - c50_db) / 7.5, 0.0, 0.85))
+    w_hall = float(np.clip((8.0 - c50_db) / 7.5, 0.0, 0.85)) * (snr_conf ** 1.5)
     rt_fused_mean = (1.0 - w_hall) * rt_short + w_hall * max(rt_short, rt_long)
     scale_rt = rt_fused_mean / max(po_speech, 0.08)
     smooth_vals = np.clip(smooth_vals * scale_rt, 0.08, 3.8)
@@ -790,9 +824,6 @@ def estimate_room_profile(ref_audio: np.ndarray, sr: int) -> RoomProfile:
     e_late = min(e_rev_tot * 0.96, max(e_rev_tot * 0.01, e_tot / (1.0 + 10.0 ** (c50_db / 10.0))))
     e_early = max(1e-8, e_rev_tot - e_late)
     early_to_late_db = float(np.clip(10.0 * math.log10(e_early / max(e_late, 1e-12)), -12.0, 14.0))
-
-    ambient_rms_db = float(20.0 * math.log10(max(ambient_rms, 1e-8)))
-    ambient_snr_db = float(20.0 * math.log10(max(speech_rms, 1e-8) / max(ambient_rms, 1e-8)))
 
     # Measure natural temporal air modulation depth (low / mid / high) across quietest 15% frames
     n_fft_a = 1024 if sr <= 24000 else 2048

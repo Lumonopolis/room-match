@@ -1,31 +1,32 @@
 {
   "cpp_unit": [
     "PartitionedConvolver max_err = 3.020e-14",
-    "OnlineDereverbWpe latency=384@16k | tail_suppression=2.69 dB (PASS)"
+    "OnlineDereverbWpe latency=384@16k | tail_suppression=2.69 dB (PASS)",
+    "v6 Real-Dialogue Unit Verify: lowSNR(rt60=0.54s,drr=+2.6dB) bedScale=0.940 clapShift=1.16dB whine5.85k=30.0dB (PASS)"
   ],
   "cpp_vs_python_parity_48k_deroom": {
-    "rt60_diff_s": 0.00044,
-    "drr_diff_db": 0.0027,
-    "c50_diff_db": 0.0056,
-    "source_wpe_diff_db": 0.0004,
+    "rt60_diff_s": 0.00017,
+    "drr_diff_db": 0.0006,
+    "c50_diff_db": 0.0009,
+    "source_wpe_diff_db": 0.0002,
     "deroom_applied_cpp": 1.0,
     "deroom_applied_py": 1.0,
-    "matched_rms_diff_db": 0.0789,
-    "cpp_solve_ms": 441.66
+    "matched_rms_diff_db": 0.2746,
+    "cpp_solve_ms": 294.56
   },
-  "clap_host_verify": "CLAP Host Verify: max_err=2.980e-08 | SNR=151.88 dB | EQScale(0.0245/0.0254) | OnlineWPE(lat=768) | SidechainLearn(0.1048) | CocoaGUI+CorruptState+ARA2Mono PASS (ARAFactory=Room Match)",
-  "vst3_host_verify": "VST3 Host Learned Verify: max_err=2.980e-08 | SNR=151.88 dB | setState/getState roundtrip PASS",
+  "clap_host_verify": "CLAP Host Verify: max_err=1.490e-08 | SNR=151.86 dB | EQScale(0.0078/0.0086) | OnlineWPE(lat=768) | SidechainLearn(0.1016) | CocoaGUI+CorruptState+ARA2Mono PASS (ARAFactory=Room Match)",
+  "vst3_host_verify": "VST3 Host Learned Verify: max_err=1.490e-08 | SNR=151.86 dB | setState/getState roundtrip PASS",
   "auv2_host_verify": "[clap-wrapper] auv2: Initialized 'com.lumonopolis.room-match' / 'Room Match' / '0.4.0'\nAUv2 Native CoreAudio Verify: params=10 | render=0 | ARA2=Room Match (PASS)",
   "reaper": {
     "clap_indexed": true,
     "vst3_indexed": true,
     "clap_render_sr": 48000,
     "clap_render_samples": 86880,
-    "clap_vs_cpp_cli_snr_db": 129.9,
+    "clap_vs_cpp_cli_snr_db": 129.48,
     "clap_vs_cpp_cli_max_err": 1.192e-07,
     "clap_online_wpe_render_ok": true,
-    "clap_online_wpe_diff_rms": 0.09,
+    "clap_online_wpe_diff_rms": 0.0795,
     "vst3_reaper_smoke_ok": true,
-    "py_vs_reaper_rms_db_diff": 0.079
+    "py_vs_reaper_rms_db_diff": -0.21
   }
 }

@@ -182,6 +182,49 @@ function padEnd(x: Float64Array, targetLen: number): Float64Array {
   return out;
 }
 
+function nonTransientMask(
+  power: Float64Array,
+  nFrames: number,
+  nBins: number,
+  freqs: Float64Array,
+  frameDb: Float64Array
+): Uint8Array {
+  const p90 = percentile(frameDb, 90);
+  const fHi = Math.min(7000.0, freqs[nBins - 1] * 0.95);
+  const bm: number[] = [];
+  for (let k = 0; k < nBins; k++) if (freqs[k] >= 300.0 && freqs[k] <= fHi) bm.push(k);
+  const keep = new Uint8Array(nFrames);
+  let keepCnt = 0;
+  const invB = bm.length > 0 ? 1 / bm.length : 0;
+  for (let f = 0; f < nFrames; f++) {
+    let isClap = frameDb[f] > p90 + 14.0;
+    if (!isClap && bm.length > 0 && frameDb[f] > p90 + 6.0) {
+      const row = f * nBins;
+      let logSum = 0;
+      let linSum = 0;
+      for (let i = 0; i < bm.length; i++) {
+        const v = power[row + bm[i]] + 1e-18;
+        logSum += Math.log(v);
+        linSum += v;
+      }
+      const sfm = Math.exp(logSum * invB) / (linSum * invB);
+      if (sfm > 0.06) isClap = true;
+    }
+    if (!isClap) {
+      keep[f] = 1;
+      keepCnt++;
+    }
+  }
+  if (keepCnt < 8) keep.fill(1);
+  return keep;
+}
+
+function percentileMasked(arr: Float64Array, mask: Uint8Array, q: number): number {
+  const vals: number[] = [];
+  for (let i = 0; i < arr.length; i++) if (mask[i]) vals.push(arr[i]);
+  return vals.length > 0 ? percentile(vals, q) : percentile(arr, q);
+}
+
 export function activeSpeechRms(audio: Float64Array, sr: number, ambientRms = 0): number {
   const frameLen = Math.max(64, Math.round(0.02 * sr));
   const nF = Math.floor(audio.length / frameLen);
@@ -202,13 +245,14 @@ export function activeSpeechRms(audio: Float64Array, sr: number, ambientRms = 0)
     fPow[f] = s / frameLen;
   }
   const p95 = percentile(fPow, 95);
+  const hiCap = Math.max(p95 * 16.0, 1e-18);
   const thresh = Math.max(p95 * Math.pow(10, -18 / 10), ambientRms * ambientRms * 4);
   let sumAct = 0;
   let cntAct = 0;
   let sumAll = 0;
   for (let f = 0; f < nF; f++) {
     sumAll += fPow[f];
-    if (fPow[f] >= thresh) {
+    if (fPow[f] >= thresh && fPow[f] <= hiCap) {
       sumAct += fPow[f];
       cntAct++;
     }
@@ -240,11 +284,12 @@ export function estimateAmbientAndSpeech(audio: Float64Array, sr: number): {
     for (let k = 0; k < nBins; k++) s += power[row + k];
     frameDb[f] = 10 * Math.log10(s);
   }
-  const p95 = percentile(frameDb, 95);
   const p10 = percentile(frameDb, 10);
+  const keepNt = nonTransientMask(power, nFrames, nBins, freqs, frameDb);
+  const p95 = percentileMasked(frameDb, keepNt, 95);
   const speechThresh = Math.max(p10 + 7.5, p95 - 18.0);
   const speechMask = new Uint8Array(nFrames);
-  for (let f = 0; f < nFrames; f++) speechMask[f] = frameDb[f] >= speechThresh ? 1 : 0;
+  for (let f = 0; f < nFrames; f++) speechMask[f] = frameDb[f] >= speechThresh && keepNt[f] ? 1 : 0;
 
   const order = Array.from({ length: nFrames }, (_, i) => i).sort((a, b) => frameDb[a] - frameDb[b]);
   const kLow = Math.max(3, Math.round(0.06 * nFrames));
@@ -312,9 +357,10 @@ export function computeThirdOctaveLtasWithDur(
       for (let k = 0; k < nBins; k++) s += power[row + k];
       feDb[f] = 10 * Math.log10(s);
     }
-    const th = percentile(feDb, 95) - 18.0;
+    const keepL = nonTransientMask(power, nFrames, nBins, freqs, feDb);
+    const th = percentileMasked(feDb, keepL, 95) - 18.0;
     mask = new Uint8Array(nFrames);
-    for (let f = 0; f < nFrames; f++) mask[f] = feDb[f] >= th ? 1 : 0;
+    for (let f = 0; f < nFrames; f++) mask[f] = feDb[f] >= th && keepL[f] ? 1 : 0;
   }
 
   const activeFrames: number[] = [];
@@ -333,7 +379,8 @@ export function computeThirdOctaveLtasWithDur(
   const hasAmb = ambientPsd && ambientPsd.length === nBins;
   const bandFrameDb = new Float64Array(activeFrames.length);
   const halfStart = activeFrames.length >> 1;
-  const topCount = activeFrames.length - halfStart;
+  const hiEnd = Math.max(halfStart + 1, Math.round(0.92 * activeFrames.length));
+  const topCount = hiEnd - halfStart;
 
   for (let i = 0; i < validFcs.length; i++) {
     const fc = validFcs[i];
@@ -370,7 +417,7 @@ export function computeThirdOctaveLtasWithDur(
     }
     bandFrameDb.sort();
     let dbSum = 0;
-    for (let a = halfStart; a < activeFrames.length; a++) dbSum += bandFrameDb[a];
+    for (let a = halfStart; a < hiEnd; a++) dbSum += bandFrameDb[a];
     bandDb[i] = dbSum / Math.max(topCount, 1);
   }
 
@@ -692,12 +739,13 @@ export function nakataniWpeFeatures(
   let ambSum = 1e-18;
   for (let k = 0; k < nBins; k++) ambSum += ambP[k];
   const nDb = 10 * Math.log10(ambSum);
-  const actTh = Math.max(percentile(feDb, 95) - 16.0, nDb + 5.0);
+  const keepW = nonTransientMask(P, nF, nBins, freqs, feDb);
+  const actTh = Math.max(percentileMasked(feDb, keepW, 95) - 16.0, nDb + 5.0);
 
   const nT = nF - startT;
   const actIdx: number[] = [];
   for (let t = 0; t < nT; t++) {
-    if (feDb[startT + t] >= actTh) actIdx.push(t);
+    if (feDb[startT + t] >= actTh && keepW[startT + t]) actIdx.push(t);
   }
   const nAct = actIdx.length;
   if (nAct < 8) return { wpeDb: 18.0, rtWpe: 0.65 };
@@ -938,10 +986,11 @@ export function mtfAndMlDecay(
     fe[f] = s;
     feDb[f] = 10 * Math.log10(s);
   }
-  const p95 = percentile(feDb, 95);
+  const keepM = nonTransientMask(P, nF, nBins, freqs, feDb);
+  const p95 = percentileMasked(feDb, keepM, 95);
   const actTh20 = p95 - 20.0;
   const actFrames20: number[] = [];
-  for (let f = 0; f < nF; f++) if (feDb[f] >= actTh20) actFrames20.push(f);
+  for (let f = 0; f < nF; f++) if (feDb[f] >= actTh20 && keepM[f]) actFrames20.push(f);
   const useAct20 = actFrames20.length > 16;
 
   const th = p95 - 28.0;
@@ -949,7 +998,7 @@ export function mtfAndMlDecay(
   let i1 = -1;
   let nzCnt = 0;
   for (let f = 0; f < nF; f++) {
-    if (feDb[f] >= th) {
+    if (feDb[f] >= th && keepM[f]) {
       if (i0 < 0) i0 = f;
       i1 = f + 1;
       nzCnt++;
@@ -988,7 +1037,10 @@ export function mtfAndMlDecay(
     for (let k = 0; k < nBins; k++) if (freqs[k] >= fl && freqs[k] <= fh) bins.push(k);
     if (bins.length === 0) continue;
 
-    // Pause-invariant active log-envelope std
+    let iAmb = 0;
+    for (const k of bins) iAmb += ambP[k];
+
+    // Pause-invariant active log-envelope std with partial noise-floor subtraction
     const nLs = useAct20 ? actFrames20.length : nF;
     const lsVals = new Float64Array(nLs);
     let lsMean = 0;
@@ -997,7 +1049,8 @@ export function mtfAndMlDecay(
       let s = 0;
       const row = f * nBins;
       for (const k of bins) s += P[row + k];
-      const v = 10 * Math.log10(s + 1e-18);
+      const sClean = Math.max(s - 0.5 * iAmb, 0.2 * s + 1e-18);
+      const v = 10 * Math.log10(sClean);
       lsVals[idx] = v;
       lsMean += v;
     }
@@ -1010,8 +1063,6 @@ export function mtfAndMlDecay(
     logStds.push(Math.sqrt(lsVar / Math.max(nLs, 1)));
 
     if (nS < 40) continue;
-    let iAmb = 0;
-    for (const k of bins) iAmb += ambP[k];
     const iB = new Float64Array(nS);
     let meanI = 0;
     for (let t = 0; t < nS; t++) {
@@ -1032,6 +1083,7 @@ export function mtfAndMlDecay(
     }
     envCvs.push(Math.sqrt(varSum / nS));
 
+    const iDbRaw = new Float64Array(nS);
     const iDb = new Float64Array(nS);
     for (let t = 0; t < nS; t++) {
       let sm = 0;
@@ -1039,10 +1091,11 @@ export function mtfAndMlDecay(
         const idx = Math.max(0, Math.min(nS - 1, t + m - 2));
         sm += iB[idx] * kern[3 - m];
       }
-      iDb[t] = 10 * Math.log10(sm + 1e-18);
+      iDbRaw[t] = 10 * Math.log10(sm + 1e-18);
+      iDb[t] = 10 * Math.log10(Math.max(sm - 0.9 * iAmb, 0.02 * sm + 1e-18));
     }
     const nBDb = 10 * Math.log10(iAmb + 1e-18);
-    const pkB = percentile(iDb, 92);
+    const pkB = percentile(iDbRaw, 92);
 
     const configs: [number, number, number[]][] = [
       [8, 2, ml64],
@@ -1056,7 +1109,7 @@ export function mtfAndMlDecay(
       const nDiff = nS - stepF;
       for (let t = 0; t < nDiff; t++) {
         const d = iDb[t + stepF] - iDb[t];
-        if (iDb[t] < pkB - 22.0 || iDb[t + stepF] < nBDb + 4.5 || d >= -2.0) continue;
+        if (iDbRaw[t] < pkB - 22.0 || iDbRaw[t + stepF] < nBDb + 4.5 || d >= -2.0) continue;
         let mono = true;
         for (let k = 0; k < stepF; k += subS) {
           const kEnd = Math.min(stepF, k + subS);
@@ -1116,9 +1169,10 @@ function cepstrumAndRipple4096(x16: Float64Array, sr16: number): {
   }
   for (let k = 0; k < nBins; k++) ambP[k] /= k4;
 
-  const actTh = percentile(feDb, 95) - 16.0;
+  const keepC = nonTransientMask(P, nF, nBins, freqs, feDb);
+  const actTh = percentileMasked(feDb, keepC, 95) - 16.0;
   const actFrames: number[] = [];
-  for (let f = 0; f < nF; f++) if (feDb[f] >= actTh) actFrames.push(f);
+  for (let f = 0; f < nF; f++) if (feDb[f] >= actTh && keepC[f]) actFrames.push(f);
   if (actFrames.length < 4) {
     actFrames.length = 0;
     for (let f = 0; f < nF; f++) actFrames.push(f);
@@ -1225,7 +1279,7 @@ function cepstrumAndRipple4096(x16: Float64Array, sr16: number): {
     if (((a >> 2) & 1) === 0) idxA.push(actFrames[a]);
     else idxB.push(actFrames[a]);
   }
-  let ripUV = Math.max(rVar, 0.02);
+  let ripUV = Math.max(rVar, 0.63);
   if (idxA.length >= 2 && idxB.length >= 2) {
     const sA = new Float64Array(hiBins.length);
     const sB = new Float64Array(hiBins.length);
@@ -1254,7 +1308,7 @@ function cepstrumAndRipple4096(x16: Float64Array, sr16: number): {
       crossSum += (sA[i] - smA / wb80) * (sB[i] - smB / wb80);
       crossCnt++;
     }
-    ripUV = Math.max(crossSum / Math.max(crossCnt, 1), 0.02);
+    ripUV = Math.max(crossSum / Math.max(crossCnt, 1), 0.63);
   }
   const ripUDb = -10 * Math.log10(ripUV);
 
@@ -1512,6 +1566,12 @@ export function estimateRoomProfile(refAudio: Float64Array | Float32Array, sr: n
   const { c4_14Db, c14Db, c32Db, c64Db, ripHiDb, ripUDb, earlyHom16k, earlyTaps, modalFreqs, modalDb } =
     cepstrumAndRipple4096(x16, sr16);
 
+  const ambientRmsDb = 20 * Math.log10(Math.max(ambientRms, 1e-8));
+  const ambientSnrDb = 20 * Math.log10(Math.max(speechRms, 1e-8) / Math.max(ambientRms, 1e-8));
+  const snrConf = Math.max(0.0, Math.min(1.0, (ambientSnrDb - 8.0) / 10.0));
+  const logStdEff = logStd + 2.2 * (1.0 - snrConf);
+  const wpe48Eff = wpe48Db + 4.5 * (1.0 - snrConf);
+
   const lnMl64 = Math.log(Math.max(rtMl64, 0.05));
   const lnMl120 = Math.log(Math.max(rtMl120, 0.05));
 
@@ -1523,8 +1583,8 @@ export function estimateRoomProfile(refAudio: Float64Array | Float32Array, sr: n
         0.5553 * ripUDb -
         2.24959 * lnMl64 -
         2.64308 * lnMl120 +
-        0.82776 * logStd +
-        0.8516 * wpe48Db
+        0.82776 * logStdEff +
+        0.8516 * wpe48Eff
     )
   );
   const drrRaw =
@@ -1532,13 +1592,14 @@ export function estimateRoomProfile(refAudio: Float64Array | Float32Array, sr: n
     0.73702 * ripUDb -
     1.06324 * lnMl64 -
     1.24711 * lnMl120 +
-    1.46678 * logStd +
-    0.22832 * wpe48Db;
-  const drrDb = Math.max(-11.0, Math.min(14.0, Math.min(drrRaw, c50Db - 0.5)));
+    1.46678 * logStdEff +
+    0.22832 * wpe48Eff;
+  const drrMinSnr = 2.0 * (1.0 - snrConf) - 11.0 * snrConf;
+  const drrDb = Math.max(-11.0, Math.min(14.0, Math.max(Math.min(drrRaw, c50Db - 0.5), drrMinSnr)));
 
   const rtShort = 0.7 * poSpeech + 0.3 * (0.543 * rtWpe);
   const rtLong = 0.702 * rtMl224;
-  const wHall = Math.max(0.0, Math.min(0.85, (8.0 - c50Db) / 7.5));
+  const wHall = Math.max(0.0, Math.min(0.85, (8.0 - c50Db) / 7.5)) * Math.pow(snrConf, 1.5);
   const rtFusedMean = (1 - wHall) * rtShort + wHall * Math.max(rtShort, rtLong);
   const scaleRt = rtFusedMean / Math.max(poSpeech, 0.08);
 
@@ -1565,9 +1626,6 @@ export function estimateRoomProfile(refAudio: Float64Array | Float32Array, sr: n
   const eLate = Math.min(eRevTot * 0.96, Math.max(eRevTot * 0.01, eTot / (1 + Math.pow(10, c50Db / 10))));
   const eEarly = Math.max(1e-8, eRevTot - eLate);
   const earlyToLateDb = Math.max(-12.0, Math.min(14.0, 10 * Math.log10(eEarly / Math.max(eLate, 1e-12))));
-
-  const ambientRmsDb = 20 * Math.log10(Math.max(ambientRms, 1e-8));
-  const ambientSnrDb = 20 * Math.log10(Math.max(speechRms, 1e-8) / Math.max(ambientRms, 1e-8));
 
   // Measure natural temporal air modulation depth (low / mid / high) across quietest 15% frames
   const feAmb = new Float64Array(ambStft.nFrames);

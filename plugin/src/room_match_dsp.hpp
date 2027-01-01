@@ -85,6 +85,7 @@ struct MatchResult {
     double deroom_applied = 0.0;
     double source_wpe_db = 40.0;
     double speech_gain = 1.0;
+    double bed_mix_scale = 1.0;
 };
 
 // Core DSP functions (exact deterministic port of Python/TS room-match v5)

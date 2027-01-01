@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import math
 import subprocess
@@ -7,6 +8,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pyarrow.parquet as pq
+import soundfile as sf
 from scipy.signal import fftconvolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,17 +19,50 @@ sys.path.insert(0, str(ROOT))
 from bench.corpus import DATA_CACHE, _apply_mic_eq, _make_colored_room_tone
 from room_match.acoustics import measure_ir_profile
 from room_match.dsp import match_adr
-from room_match.io import load_wav, save_wav
+from room_match.io import load_wav, resample_audio, save_wav
 
 SR = 48000
 
+# Strictly primary-verified CC-BY-4.0 native 48 kHz RIRs from Lumonopolis/openrir-ccby
+DEMO_RIRS = {
+    "lecture_hall": ("test", "tu_ilmenau_srir__h1527__0001"),
+    "boxy_room": ("test", "tu_ilmenau_srir__h3520__0000"),
+    "classroom": ("val", "th_koeln_srir__classroom__0004"),
+    "office": ("test", "ieee_ace__office_2__0000"),
+}
 
-def _load_ir(rel_path: str) -> np.ndarray:
-    h, _ = load_wav(DATA_CACHE / rel_path, target_sr=SR)
-    pk = int(np.argmax(np.abs(h)))
-    h = h[max(0, pk - int(round(0.0025 * SR))) :].copy()
-    h /= math.sqrt(float(np.sum(h * h)) + 1e-15)
-    return h
+
+def _find_openrir_parquet(split: str) -> Path:
+    local = DATA_CACHE / "openrir_ccby" / f"{split}-00000-of-00001.parquet"
+    if local.exists():
+        return local
+    hf_root = Path.home() / ".cache" / "huggingface" / "hub" / "datasets--Lumonopolis--openrir-ccby" / "snapshots"
+    if hf_root.exists():
+        matches = sorted(hf_root.glob(f"*/data/{split}-00000-of-00001.parquet"))
+        if matches:
+            return matches[-1]
+    raise FileNotFoundError(
+        f"Missing OpenRIR-CCBY {split} Parquet; run python3 bench/fetch_corpora.py first."
+    )
+
+
+def _load_openrir_ir(split: str, sample_id: str) -> np.ndarray:
+    pq_path = _find_openrir_parquet(split)
+    tbl = pq.read_table(pq_path, columns=["id", "license_spdx", "audio"])
+    for row in tbl.to_pylist():
+        if row["id"] == sample_id:
+            if row["license_spdx"] not in ("CC-BY-4.0", "MIT", "CC0-1.0"):
+                raise ValueError(f"Refusing non-permissive RIR {sample_id}: {row['license_spdx']}")
+            data, sr_in = sf.read(io.BytesIO(row["audio"]["bytes"]), dtype="float64")
+            if data.ndim > 1:
+                data = data[:, 0]
+            if sr_in != SR:
+                data = resample_audio(data, sr_in, SR)
+            pk = int(np.argmax(np.abs(data)))
+            h = data[max(0, pk - int(round(0.0025 * SR))) :].copy()
+            h /= math.sqrt(float(np.sum(h * h)) + 1e-15)
+            return h
+    raise KeyError(f"OpenRIR-CCBY sample {sample_id} not found in {split}")
 
 
 def _load_speech(filename: str) -> np.ndarray:
@@ -94,14 +130,12 @@ def _chime(freqs: list[float], dur_s: float, amp: float) -> np.ndarray:
 
 
 def _section_cue() -> np.ndarray:
-    # Warm two-note rising fifth (C5 -> G5) marking a new real-world scenario
     c1 = _chime([523.25], 0.095, 0.055)
     c2 = _chime([783.99], 0.125, 0.055)
     return np.concatenate([c1, np.zeros(int(0.03 * SR)), c2])
 
 
 def _ab_cue() -> np.ndarray:
-    # Crisp single soft ping separating Raw Splice -> Matched Splice
     return _chime([659.25], 0.085, 0.045)
 
 
@@ -123,28 +157,27 @@ def main() -> None:
     demos_dir = ROOT / "web" / "public" / "demos"
     assets_dir = ROOT / "docs" / "assets"
 
-    # 1. Cut 1 — Boxy-Room Pickup -> York Stone Stairwell ADR Splice (De-Room -> Re-Room, held-out OpenAIR + MIT h007, speaker 7176)
+    # 1. Cut 1 — Boxy Small-Room Pickup -> Lecture Hall H1527 ADR Splice (100% CC-BY-4.0 OpenRIR + LibriSpeech)
     sp1 = _load_speech("7176-92135-0020.wav")
     s1_0, s1_1, s1_2, s1_e = int(0.14 * SR), int(2.84 * SR), int(4.65 * SR), min(sp1.size, int(7.05 * SR))
     sp1_full = np.concatenate([sp1[s1_0:s1_e], np.zeros(int(0.35 * SR))])
     i1, i2 = s1_1 - s1_0, s1_2 - s1_0
-    h1 = _load_ir("openair/openair_04_stairway-university-york.wav")
+    h1 = _load_openrir_ir(*DEMO_RIRS["lecture_hall"])
     loc1 = _make_location(sp1_full, h1, "boom_shotgun", "room_air", 26.0, seed=101)
     loc1_pre, loc1_post = loc1[:i1], loc1[i2:]
     ref1 = np.concatenate([loc1_pre, loc1_post])
-    # Realistic untreated boxy small-room pickup (held-out MIT h007 + close bright mic + subtle room hum at 26 dB SNR)
-    h1_boxy = _load_ir("mit_ir/Audio/h007_Bathroom_Small_41txts.wav")
+    h1_boxy = _load_openrir_ir(*DEMO_RIRS["boxy_room"])
     dry1 = _make_location(sp1_full[i1:i2], h1_boxy, "bright_condenser", "hvac_office", 26.0, seed=199)
     dry1 *= float(np.sqrt(np.mean(loc1_pre**2))) / (float(np.sqrt(np.mean(dry1**2))) + 1e-12)
     res1 = match_adr(ref1, dry1, sr=SR, room_tone_duration_s=5.0, seed=1337, deroom_strength=1.0, deroom_auto=True)
     raw1 = _fade(_norm_clip(_xfade_concat([loc1_pre, dry1, loc1_post], 25.0)))
     mat1 = _fade(_norm_clip(_xfade_concat([loc1_pre, res1.matched_audio, loc1_post], 28.0)))
 
-    # 2. Cut 2 — Boom-to-Lav Mid-Scene Cut + Pause (Classroom h028, held-out MIT, held-out speaker 4507)
+    # 2. Cut 2 — Boom-to-Lav Mid-Scene Cut + Pause (TH Koeln Classroom, CC-BY-4.0 OpenRIR + LibriSpeech)
     sp2 = _load_speech("4507-16021-0033.wav")
     boom2 = np.concatenate([sp2[int(0.38 * SR) : int(2.74 * SR)], np.zeros(int(0.35 * SR))])
     lav2 = np.concatenate([sp2[int(2.74 * SR) : int(5.15 * SR)], np.zeros(int(0.28 * SR))])
-    h2 = _load_ir("mit_ir/Audio/h028_Classroom_8txts.wav")
+    h2 = _load_openrir_ir(*DEMO_RIRS["classroom"])
     loc2 = _make_location(boom2, h2, "boom_shotgun", "hvac_office", 23.0, seed=205)
     dry2 = _apply_mic_eq(lav2, SR, "lav_chest")
     dry2 *= float(np.sqrt(np.mean(loc2**2))) / (float(np.sqrt(np.mean(dry2**2))) + 1e-12)
@@ -153,12 +186,12 @@ def main() -> None:
     raw2 = _fade(_norm_clip(_xfade_concat([loc2, np.zeros(pause_n), dry2], 24.0)))
     mat2 = _fade(_norm_clip(_xfade_concat([loc2, res2.room_tone_bed[:pause_n], res2.matched_audio], 30.0)))
 
-    # 3. Cut 3 — Podcast / Doc Studio Pickup Fix (Home Foyer h082, held-out MIT, held-out speaker 7729)
+    # 3. Cut 3 — Podcast / Doc Studio Pickup Fix (IEEE ACE Office 2, CC-BY-4.0 OpenRIR + LibriSpeech)
     sp3 = _load_speech("7729-102255-0002.wav")
     s3_0, s3_1, s3_2, s3_e = int(0.32 * SR), int(2.63 * SR), int(4.76 * SR), int(7.88 * SR)
     sp3_full = np.concatenate([sp3[s3_0:s3_e], np.zeros(int(0.25 * SR))])
     j1, j2 = s3_1 - s3_0, s3_2 - s3_0
-    h3 = _load_ir("mit_ir/Audio/h082_HomeFoyer_2txts.wav")
+    h3 = _load_openrir_ir(*DEMO_RIRS["office"])
     loc3 = _make_location(sp3_full, h3, "warm_dynamic", "hvac_office", 25.0, seed=303)
     loc3_pre, loc3_post = loc3[:j1], loc3[j2:]
     ref3 = np.concatenate([loc3_pre, loc3_post])
@@ -168,16 +201,15 @@ def main() -> None:
     raw3 = _fade(_norm_clip(_xfade_concat([loc3_pre, dry3, loc3_post], 25.0)))
     mat3 = _fade(_norm_clip(_xfade_concat([loc3_pre, res3.matched_audio, loc3_post], 28.0)))
 
-    # Assemble showcase-demo.mp3 (~45.6 s @ 48 kHz)
     gap_cue = np.zeros(int(0.22 * SR))
     gap_sec = np.zeros(int(0.45 * SR))
     sec_cue = _section_cue()
     ab_cue = _ab_cue()
 
     cuts = [
-        ("cut1_film_adr_stairwell", raw1, mat1, res1, measure_ir_profile(h1, SR)),
+        ("cut1_film_adr_lecture_hall", raw1, mat1, res1, measure_ir_profile(h1, SR)),
         ("cut2_boom_to_lav_classroom", raw2, mat2, res2, measure_ir_profile(h2, SR)),
-        ("cut3_doc_pickup_foyer", raw3, mat3, res3, measure_ir_profile(h3, SR)),
+        ("cut3_doc_pickup_office", raw3, mat3, res3, measure_ir_profile(h3, SR)),
     ]
 
     segments: list[np.ndarray] = []
@@ -221,7 +253,6 @@ def main() -> None:
     showcase_mp3 = assets_dir / "showcase-demo.mp3"
     _encode_mp3(full, showcase_mp3, bitrate="192k")
 
-    # Export matching Studio presets (128k MP3s, lean & fast-loading)
     _encode_mp3(_fade(ref1, 10.0), demos_dir / "adr_ref.mp3", bitrate="128k")
     _encode_mp3(_fade(dry1, 10.0), demos_dir / "adr_adr.mp3", bitrate="128k")
     _encode_mp3(_fade(loc2, 10.0), demos_dir / "boom_lav_ref.mp3", bitrate="128k")
@@ -231,6 +262,7 @@ def main() -> None:
 
     meta = {
         "showcase_mp3": str(showcase_mp3.relative_to(ROOT)),
+        "license": "CC-BY-4.0 (Lumonopolis/openrir-ccby + OpenSLR LibriSpeech test-clean)",
         "duration_s": round(cursor_s, 2),
         "bytes": showcase_mp3.stat().st_size,
         "studio_splits_s": {

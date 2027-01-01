@@ -3,14 +3,14 @@
   "sr": 16000,
   "n_pairs": 20,
   "raw_log_mel_l1": 0.8126,
-  "v3_no_deroom_log_mel_l1": 0.5739,
-  "v4_deroom_log_mel_l1": 0.4834,
-  "log_mel_delta_pct": -15.76,
-  "v3_no_deroom_stft_l1": 0.079,
-  "v4_deroom_stft_l1": 0.0735,
-  "stft_delta_pct": -7.04,
-  "wins_vs_v3": 18,
-  "elapsed_s": 29.87,
+  "v3_no_deroom_log_mel_l1": 0.5675,
+  "v4_deroom_log_mel_l1": 0.481,
+  "log_mel_delta_pct": -15.23,
+  "v3_no_deroom_stft_l1": 0.0779,
+  "v4_deroom_stft_l1": 0.0727,
+  "stft_delta_pct": -6.65,
+  "wins_vs_v3": 19,
+  "elapsed_s": 8.09,
   "pairs": [
     {
       "pair": "h177_MITCampus_LaundryRoom_1txts -> h155_FastFoodRestaurant_1txts",
@@ -21,10 +21,10 @@
       "deroom_applied": 0.05,
       "source_wpe_db": 25.23,
       "raw_lm": 1.1326,
-      "v3_lm": 0.6127,
-      "v4_lm": 0.6043,
-      "v3_stft": 0.0574,
-      "v4_stft": 0.0569,
+      "v3_lm": 0.6133,
+      "v4_lm": 0.6051,
+      "v3_stft": 0.0576,
+      "v4_stft": 0.0571,
       "win": true
     },
     {
@@ -36,10 +36,10 @@
       "deroom_applied": 0.83,
       "source_wpe_db": 20.5,
       "raw_lm": 0.6975,
-      "v3_lm": 0.4834,
-      "v4_lm": 0.3707,
-      "v3_stft": 0.0515,
-      "v4_stft": 0.0468,
+      "v3_lm": 0.4765,
+      "v4_lm": 0.3702,
+      "v3_stft": 0.051,
+      "v4_stft": 0.0466,
       "win": true
     },
     {
@@ -51,10 +51,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 17.23,
       "raw_lm": 0.5571,
-      "v3_lm": 0.4624,
-      "v4_lm": 0.4102,
-      "v3_stft": 0.0603,
-      "v4_stft": 0.0569,
+      "v3_lm": 0.4555,
+      "v4_lm": 0.411,
+      "v3_stft": 0.0599,
+      "v4_stft": 0.0567,
       "win": true
     },
     {
@@ -66,11 +66,11 @@
       "deroom_applied": 0.88,
       "source_wpe_db": 20.24,
       "raw_lm": 0.8219,
-      "v3_lm": 0.4042,
-      "v4_lm": 0.4067,
-      "v3_stft": 0.1267,
-      "v4_stft": 0.127,
-      "win": false
+      "v3_lm": 0.4176,
+      "v4_lm": 0.4133,
+      "v3_stft": 0.1242,
+      "v4_stft": 0.125,
+      "win": true
     },
     {
       "pair": "h007_Bathroom_Small_41txts -> h155_FastFoodRestaurant_1txts",
@@ -81,10 +81,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 18.82,
       "raw_lm": 1.2846,
-      "v3_lm": 0.9113,
-      "v4_lm": 0.7019,
-      "v3_stft": 0.1041,
-      "v4_stft": 0.0887,
+      "v3_lm": 0.908,
+      "v4_lm": 0.7,
+      "v3_stft": 0.1037,
+      "v4_stft": 0.0886,
       "win": true
     },
     {
@@ -96,10 +96,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 12.88,
       "raw_lm": 0.7465,
-      "v3_lm": 0.5784,
-      "v4_lm": 0.4151,
-      "v3_stft": 0.0588,
-      "v4_stft": 0.051,
+      "v3_lm": 0.5714,
+      "v4_lm": 0.4168,
+      "v3_stft": 0.0581,
+      "v4_stft": 0.0509,
       "win": true
     },
     {
@@ -111,10 +111,10 @@
       "deroom_applied": 0.75,
       "source_wpe_db": 20.98,
       "raw_lm": 0.5047,
-      "v3_lm": 0.3875,
-      "v4_lm": 0.3616,
-      "v3_stft": 0.0525,
-      "v4_stft": 0.0507,
+      "v3_lm": 0.3854,
+      "v4_lm": 0.3645,
+      "v3_stft": 0.0523,
+      "v4_stft": 0.0506,
       "win": true
     },
     {
@@ -126,9 +126,9 @@
       "deroom_applied": 0.73,
       "source_wpe_db": 21.11,
       "raw_lm": 0.8163,
-      "v3_lm": 0.3851,
-      "v4_lm": 0.3838,
-      "v3_stft": 0.1177,
+      "v3_lm": 0.3896,
+      "v4_lm": 0.3859,
+      "v3_stft": 0.1171,
       "v4_stft": 0.1173,
       "win": true
     },
@@ -142,9 +142,9 @@
       "source_wpe_db": 22.22,
       "raw_lm": 1.1923,
       "v3_lm": 0.6681,
-      "v4_lm": 0.5401,
-      "v3_stft": 0.0597,
-      "v4_stft": 0.0514,
+      "v4_lm": 0.5415,
+      "v3_stft": 0.0601,
+      "v4_stft": 0.0519,
       "win": true
     },
     {
@@ -156,10 +156,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 15.72,
       "raw_lm": 0.6927,
-      "v3_lm": 0.6559,
-      "v4_lm": 0.4917,
-      "v3_stft": 0.0638,
-      "v4_stft": 0.0555,
+      "v3_lm": 0.6398,
+      "v4_lm": 0.4856,
+      "v3_stft": 0.0628,
+      "v4_stft": 0.055,
       "win": true
     },
     {
@@ -171,10 +171,10 @@
       "deroom_applied": 0.52,
       "source_wpe_db": 22.38,
       "raw_lm": 0.4925,
-      "v3_lm": 0.3827,
-      "v4_lm": 0.3691,
-      "v3_stft": 0.0529,
-      "v4_stft": 0.0519,
+      "v3_lm": 0.3815,
+      "v4_lm": 0.3701,
+      "v3_stft": 0.0526,
+      "v4_stft": 0.0516,
       "win": true
     },
     {
@@ -186,10 +186,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 16.38,
       "raw_lm": 0.7028,
-      "v3_lm": 0.3954,
-      "v4_lm": 0.3999,
-      "v3_stft": 0.1202,
-      "v4_stft": 0.1211,
+      "v3_lm": 0.4044,
+      "v4_lm": 0.4063,
+      "v3_stft": 0.1177,
+      "v4_stft": 0.1183,
       "win": false
     },
     {
@@ -201,10 +201,10 @@
       "deroom_applied": 0.83,
       "source_wpe_db": 20.53,
       "raw_lm": 1.1327,
-      "v3_lm": 0.6492,
-      "v4_lm": 0.4739,
-      "v3_stft": 0.0558,
-      "v4_stft": 0.0472,
+      "v3_lm": 0.6511,
+      "v4_lm": 0.4761,
+      "v3_stft": 0.0562,
+      "v4_stft": 0.0477,
       "win": true
     },
     {
@@ -216,10 +216,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 15.18,
       "raw_lm": 0.7177,
-      "v3_lm": 0.6385,
-      "v4_lm": 0.4582,
-      "v3_stft": 0.0622,
-      "v4_stft": 0.0533,
+      "v3_lm": 0.6303,
+      "v4_lm": 0.4556,
+      "v3_stft": 0.0615,
+      "v4_stft": 0.0529,
       "win": true
     },
     {
@@ -231,10 +231,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 15.48,
       "raw_lm": 0.5326,
-      "v3_lm": 0.3769,
-      "v4_lm": 0.3362,
-      "v3_stft": 0.052,
-      "v4_stft": 0.0493,
+      "v3_lm": 0.3731,
+      "v4_lm": 0.3389,
+      "v3_stft": 0.0517,
+      "v4_stft": 0.0492,
       "win": true
     },
     {
@@ -246,10 +246,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 14.56,
       "raw_lm": 0.6382,
-      "v3_lm": 0.392,
-      "v4_lm": 0.3849,
-      "v3_stft": 0.1239,
-      "v4_stft": 0.1227,
+      "v3_lm": 0.3834,
+      "v4_lm": 0.3767,
+      "v3_stft": 0.1202,
+      "v4_stft": 0.1199,
       "win": true
     },
     {
@@ -261,10 +261,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 15.46,
       "raw_lm": 1.3845,
-      "v3_lm": 1.0242,
-      "v4_lm": 0.8033,
-      "v3_stft": 0.1024,
-      "v4_stft": 0.0824,
+      "v3_lm": 1.0221,
+      "v4_lm": 0.8015,
+      "v3_stft": 0.1023,
+      "v4_stft": 0.0825,
       "win": true
     },
     {
@@ -276,10 +276,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 10.51,
       "raw_lm": 0.9163,
-      "v3_lm": 0.7223,
-      "v4_lm": 0.5688,
-      "v3_stft": 0.0752,
-      "v4_stft": 0.0662,
+      "v3_lm": 0.7181,
+      "v4_lm": 0.5723,
+      "v3_stft": 0.0746,
+      "v4_stft": 0.0661,
       "win": true
     },
     {
@@ -291,10 +291,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 16.99,
       "raw_lm": 0.7156,
-      "v3_lm": 0.6496,
-      "v4_lm": 0.5512,
-      "v3_stft": 0.0744,
-      "v4_stft": 0.0688,
+      "v3_lm": 0.626,
+      "v4_lm": 0.5388,
+      "v3_stft": 0.0728,
+      "v4_stft": 0.0678,
       "win": true
     },
     {
@@ -306,10 +306,10 @@
       "deroom_applied": 1.0,
       "source_wpe_db": 14.27,
       "raw_lm": 0.572,
-      "v3_lm": 0.6972,
-      "v4_lm": 0.6362,
-      "v3_stft": 0.1091,
-      "v4_stft": 0.1042,
+      "v3_lm": 0.6342,
+      "v4_lm": 0.5905,
+      "v3_stft": 0.1012,
+      "v4_stft": 0.0983,
       "win": true
     }
   ]

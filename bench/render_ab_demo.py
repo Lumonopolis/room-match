@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT))
 
-from bench.corpus import build_benchmark_cases
+from bench.corpus import _apply_mic_eq
+from bench.render_showcase_demo import SR, _load_openrir_ir, _load_speech, _make_location
 from room_match.acoustics import measure_ir_profile
 from room_match.dsp import match_adr
 from room_match.io import save_wav
@@ -44,7 +45,7 @@ def _norm_clip(x: np.ndarray, target_rms: float = 0.12) -> np.ndarray:
 
 
 def _slice_phrase(x: np.ndarray, sr: int, min_s: float = 3.2, max_s: float = 4.9) -> int:
-    """Choose a clean inter-word low-energy phrase boundary between min_s and max_s (avoids cutting mid-word!)."""
+    """Choose a clean inter-word low-energy phrase boundary between min_s and max_s."""
     n_max = min(x.size, int(round(max_s * sr)))
     n_min = min(n_max, int(round(min_s * sr)))
     if n_max <= n_min + int(0.1 * sr):
@@ -63,15 +64,13 @@ def _slice_phrase(x: np.ndarray, sr: int, min_s: float = 3.2, max_s: float = 4.9
 
 
 def main() -> None:
-    sr = 48000
-    cases = build_benchmark_cases(split="test", sr=sr)
-
-    # Pick 3 iconic contrasting held-out real rooms: Tiled Bathroom, Classroom (~0.55s+), University Stairwell (OpenAIR 48 kHz)
-    bath = next((c for c in cases if "Bathroom" in c.id), None)
-    cls_c = next((c for c in cases if "Classroom" in c.id and c.ir_gt.rt60_speech_mean >= 0.55), None)
-    stair = next((c for c in cases if "stairway-univer" in c.id), None)
-    picks = [p for p in (bath, cls_c, stair) if p is not None]
-    assert len(picks) == 3, f"Expected 3 picks, got {[p.id for p in picks]}"
+    sr = SR
+    # 3 contrasting primary-verified CC-BY-4.0 native 48 kHz rooms (Lumonopolis/openrir-ccby + LibriSpeech test-clean)
+    room_specs = [
+        ("office_2", "test", "ieee_ace__office_2__0000", "7729-102255-0002.wav", "warm_dynamic", "hvac_office", 25.0),
+        ("classroom", "val", "th_koeln_srir__classroom__0004", "4507-16021-0033.wav", "boom_shotgun", "hvac_office", 23.0),
+        ("lecture_hall_h1527", "test", "tu_ilmenau_srir__h1527__0001", "7176-92135-0020.wav", "boom_shotgun", "room_air", 26.0),
+    ]
 
     gap_short = np.zeros(int(0.28 * sr), dtype=np.float64)
     gap_room = np.zeros(int(0.65 * sr), dtype=np.float64)
@@ -81,38 +80,53 @@ def main() -> None:
     segments: list[np.ndarray] = []
     manifest: list[dict] = []
     cursor_s = 0.0
+    classroom_bed60: np.ndarray | None = None
 
-    for idx, c in enumerate(picks):
-        res = match_adr(c.ref_audio, c.dry_adr, sr=sr, room_tone_duration_s=60.0, seed=1337 + idx)
-        n_ref = _slice_phrase(c.ref_audio, sr, min_s=3.4, max_s=5.6)
-        n_adr = _slice_phrase(c.dry_adr, sr, min_s=3.4, max_s=5.6)
+    for idx, (label, split, sample_id, sp_file, loc_mic, tone_kind, snr_db) in enumerate(room_specs):
+        h = _load_openrir_ir(split, sample_id)
+        sp = _load_speech(sp_file)
+        mid = sp.size // 2
+        ref_sp = np.concatenate([sp[:mid], np.zeros(int(0.30 * sr))])
+        adr_sp = np.concatenate([sp[mid:], np.zeros(int(0.25 * sr))])
+        ref_audio = _make_location(ref_sp, h, loc_mic, tone_kind, snr_db, seed=500 + idx)
+        dry_adr = _apply_mic_eq(adr_sp, sr, "bright_condenser")
+        dry_adr *= float(np.sqrt(np.mean(ref_audio**2))) / (float(np.sqrt(np.mean(dry_adr**2))) + 1e-12)
 
-        dry_seg = _fade(_norm_clip(c.dry_adr[:n_adr], 0.11), sr)
-        ref_seg = _fade(_norm_clip(c.ref_audio[:n_ref], 0.11), sr)
+        res = match_adr(ref_audio, dry_adr, sr=sr, room_tone_duration_s=60.0, seed=1337 + idx)
+        if idx == 1:
+            classroom_bed60 = res.room_tone_bed
+        gt = measure_ir_profile(h, sr)
+        n_ref = _slice_phrase(ref_audio, sr, min_s=3.4, max_s=5.6)
+        n_adr = _slice_phrase(dry_adr, sr, min_s=3.4, max_s=5.6)
+
+        dry_seg = _fade(_norm_clip(dry_adr[:n_adr], 0.11), sr)
+        ref_seg = _fade(_norm_clip(ref_audio[:n_ref], 0.11), sr)
         mat_seg = _fade(_norm_clip(res.matched_audio[:n_adr], 0.11), sr)
 
         room_start = cursor_s
-        for piece in (chime_room, gap_short, dry_seg, gap_short, chime_step, gap_short, ref_seg, gap_short, chime_step, gap_short, mat_seg, gap_room):
+        for piece in (
+            chime_room, gap_short, dry_seg, gap_short, chime_step, gap_short,
+            ref_seg, gap_short, chime_step, gap_short, mat_seg, gap_room,
+        ):
             segments.append(piece)
             cursor_s += piece.size / float(sr)
 
         manifest.append(
             {
-                "room": c.id,
+                "room": f"{label} ({sample_id})",
+                "license": "CC-BY-4.0",
                 "start_s": round(room_start, 2),
-                "true_rt60": round(c.ir_gt.rt60_speech_mean, 2),
+                "true_rt60": round(gt.rt60_speech_mean, 2),
                 "est_rt60": round(res.profile.rt60_speech_mean, 2),
-                "true_drr": round(c.ir_gt.drr_db, 1),
+                "true_drr": round(gt.drr_db, 1),
                 "est_drr": round(res.profile.drr_db, 1),
                 "solve_ms_48k": round(res.solve_time_ms, 1),
                 "comb_db": round(measure_ir_profile(res.room_ir, sr).comb_ripple_db, 2),
             }
         )
 
-    # Append 4.0 s seamless 60 s room-tone loop-boundary preview (last 2.0 s -> wrap -> first 2.0 s, boosted slightly so audible!)
-    res_tone = match_adr(picks[1].ref_audio, picks[1].dry_adr, sr=sr, room_tone_duration_s=60.0, seed=1338)
-    bed60 = res_tone.room_tone_bed
-    seam_clip = np.concatenate([bed60[-int(2.0 * sr) :], bed60[: int(2.0 * sr)]])
+    assert classroom_bed60 is not None
+    seam_clip = np.concatenate([classroom_bed60[-int(2.0 * sr) :], classroom_bed60[: int(2.0 * sr)]])
     seam_clip = _fade(_norm_clip(seam_clip, 0.05), sr)
     segments.extend([chime_room, gap_short, seam_clip])
     cursor_s += (chime_room.size + gap_short.size + seam_clip.size) / float(sr)
@@ -129,7 +143,6 @@ def main() -> None:
         check=True,
         capture_output=True,
     )
-    # Remove bulky uncompressed 48k24b intermediate wav; keep compact mp3 in docs/assets/
     wav_path.unlink(missing_ok=True)
     print(f"Rendered {mp3_path} ({mp3_path.stat().st_size / 1024:.1f} KB, {cursor_s:.1f}s @ 48 kHz)")
     for row in manifest:

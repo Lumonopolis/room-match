@@ -1,29 +1,36 @@
 const rooms = {
-  adr: "York stone stairwell",
+  adr: "Lecture hall",
   boom_lav: "Classroom",
-  doc: "Home foyer",
+  doc: "Office",
   custom: "Your room",
 };
 
 const path = (d: string, hatch = false) =>
   `<path pathLength="1" d="${d}" fill="${hatch ? "url(#hatch)" : "none"}"/>`;
 
-function stairs(x: number, y: number, step: number, rise: number, count: number) {
-  return path(`M${x} ${y}${`v-${rise}h${step}`.repeat(count)}m0 6L${x} ${y + 2}`);
-}
-
 function plan(key: keyof typeof rooms) {
   if (key === "custom") return '<rect x="10" y="8" width="330" height="116" stroke-dasharray="6 5"/>';
   const frame = path("M10 124V8H340V124H332V16H18V124Z", true)
     + path("M4 123H346v2H4Z M4 125h342v6H4Z", true);
   if (key === "adr") {
-    return frame + stairs(61, 123, 8, 5, 10) + stairs(289, 73, -8, 5, 10)
-      + path("M141 73H332v6H141Z M18 23H209v6H18Z", true);
+    // Stepped lecture hall section: raked tiers, lectern & board, acoustic ceiling baffles
+    const tiers = path("M18 123V56H54v11h32v11h32v11h32v11h32v11h32v12H18Z", true);
+    const desks = [58, 90, 122, 154, 186].map((x, i) => {
+      const y = 67 + i * 11;
+      return path(`M${x} ${y}v-12h16v3h-16m22 9v-8h7v8`);
+    }).join("");
+    const baffles = [64, 114, 164, 214, 264].map(x => path(`M${x} 16v11l24 5v-16`)).join("");
+    const lectern = path("M258 123v-24h16v24m-4-24l8-6h4m42-55v46h6V38z");
+    return frame + tiers + desks + baffles + lectern;
   }
   if (key === "doc") {
-    return frame + path("M18 60H151v7H18Z M18 38H151V60M34 38V60M74 38V60M114 38V60")
-      + path("M18 60H151v7H18Z", true) + stairs(263, 123, -8, 4.5, 14)
-      + path("M151 38L263 101v22 M207 70v22 M46 123V75H86V123 M305 123V47H332");
+    // Compact office section: desk, monitor, task chair, bookshelf, window bay & acoustic panel
+    const windowBay = path("M18 32h14v56H18 M25 32V88 M18 60h14");
+    const desk = path("M72 123V86H156V123 M72 90H156 M102 86V64H136V86 M119 86V90");
+    const chair = path("M174 123v-14m-10 0h20m-10 0v-12h16v-22m-16 22h-4");
+    const shelf = path("M264 123V42H324V123 M264 62H324 M264 82H324 M264 102H324 M280 62V48 M290 62V50 M302 82V68");
+    const ceiling = path("M106 24h76v4h-76z", true) + path("M212 24h36v4h-36z", true);
+    return frame + windowBay + desk + chair + shelf + ceiling;
   }
   return frame + path("M18 32h14v52H18 M65 26h45v3H65z M240 26h45v3H240z M280 35h33v49H280z M296 35V84")
     + [45,105,165,225,285].map(x =>

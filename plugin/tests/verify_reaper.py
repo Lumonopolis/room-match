@@ -41,7 +41,7 @@ def main() -> None:
         td = Path(td_s)
         ref_wav = td / "ref.wav"
         adr_wav = td / "adr.wav"
-        # Use real held-out York Stairwell + boxy pickup audio (48 kHz)
+        # Use primary-verified CC-BY-4.0 Lecture Hall + boxy small-room pickup audio (48 kHz)
         subprocess.run(
             ["ffmpeg", "-y", "-i", str(ROOT / "web/public/demos/adr_ref.mp3"), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s24le", str(ref_wav)],
             check=True,

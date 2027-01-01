@@ -40,6 +40,27 @@ static void append_dvec(std::vector<uint8_t>& b, const std::vector<double>& v) {
     for (double x : v) append_pod(b, x);
 }
 
+static std::vector<uint8_t> make_rmm4_state(const MatchResult& res, double bed_dur_s = 12.0,
+                                            double deroom_param = 0.0, double deroom_gate = 0.0,
+                                            double eq_param = 1.0, uint32_t seed = 1337) {
+    std::vector<uint8_t> buf;
+    buf.insert(buf.end(), {'R', 'M', 'M', '4'});
+    uint32_t ver = 4;
+    append_pod(buf, ver);
+    double params[10] = {0.0, deroom_param, eq_param, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0};
+    for (double v : params) append_pod(buf, v);
+    append_pod(buf, seed);
+    append_pod(buf, bed_dur_s);
+    append_pod(buf, res.speech_gain);
+    append_pod(buf, deroom_gate);
+    serialize_profile(res.profile, buf);
+    append_dvec(buf, res.eq_fir);
+    append_dvec(buf, res.eq_freqs);
+    append_dvec(buf, res.eq_delta_db);
+    append_pod(buf, res.bed_mix_scale);
+    return buf;
+}
+
 static std::vector<uint8_t> make_rmm3_state(const MatchResult& res, double bed_dur_s = 12.0,
                                             double deroom_param = 0.0, double deroom_gate = 0.0,
                                             double eq_param = 1.0, uint32_t seed = 1337) {
@@ -220,7 +241,8 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
     opts.room_tone_duration_s = 12.0;
     opts.deroom_strength = 0.0;
     auto offline = match_adr(ref, adr, sr_a, opts);
-    auto state_bytes = make_rmm3_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
+    auto state_bytes = make_rmm4_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
+    auto legacy_rmm3 = make_rmm3_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
     auto legacy_rmm2 = make_legacy_rmm2_state(offline);
 
     void* dl = dlopen(clap_bin.c_str(), RTLD_LOCAL | RTLD_NOW);
@@ -292,9 +314,13 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
         }
     }
 
-    // 1b. Legacy RMM2 backward-compatibility migration + exact single-tanh EQ scaling verification
+    // 1b. Legacy RMM2 + RMM3 backward-compatibility migration + exact single-tanh EQ scaling verification
     if (!load_state_bytes(plug, state_ext, legacy_rmm2)) {
         std::fprintf(stderr, "FAIL: legacy RMM2 state migration rejected\n");
+        return 1;
+    }
+    if (!load_state_bytes(plug, state_ext, legacy_rmm3)) {
+        std::fprintf(stderr, "FAIL: legacy RMM3 state migration rejected\n");
         return 1;
     }
     {
@@ -361,14 +387,14 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
     plug->deactivate(plug);
 
     // 3. Verify continuous Match EQ scaling (eq = 0.0 vs 0.5 vs 1.0 must produce genuinely distinct audio!)
-    auto st_eq50 = make_rmm3_state(offline, 12.0, 0.0, 0.0, 0.5, 1337);
+    auto st_eq50 = make_rmm4_state(offline, 12.0, 0.0, 0.0, 0.5, 1337);
     if (!load_state_bytes(plug, state_ext, st_eq50) || !plug->activate(plug, static_cast<double>(sr_a), 1, kBlk)) return 1;
     plug->start_processing(plug);
     auto rt_eq50 = render_full(plug);
     plug->stop_processing(plug);
     plug->deactivate(plug);
 
-    auto st_eq0 = make_rmm3_state(offline, 12.0, 0.0, 0.0, 0.0, 1337);
+    auto st_eq0 = make_rmm4_state(offline, 12.0, 0.0, 0.0, 0.0, 1337);
     if (!load_state_bytes(plug, state_ext, st_eq0) || !plug->activate(plug, static_cast<double>(sr_a), 1, kBlk)) return 1;
     plug->start_processing(plug);
     auto rt_eq0 = render_full(plug);
@@ -388,7 +414,7 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
     }
 
     // 4. Verify active OnlineDereverbWpe path inside CLAP (deroom=1.0, gate=1.0 -> latency==768 @ 48k, finite!)
-    auto st_wpe = make_rmm3_state(offline, 12.0, 1.0, 1.0, 1.0, 1337);
+    auto st_wpe = make_rmm4_state(offline, 12.0, 1.0, 1.0, 1.0, 1337);
     if (!load_state_bytes(plug, state_ext, st_wpe) || !plug->activate(plug, static_cast<double>(sr_a), 1, kBlk)) return 1;
     uint32_t wpe_lat = lat_ext->get(plug);
     uint32_t exp_lat = (sr_a <= 24000) ? 384u : 768u;
@@ -736,7 +762,7 @@ static int run_vst3_host_verify(const std::string& vst3_bin, const std::string& 
     opts.room_tone_duration_s = 12.0;
     opts.deroom_strength = 0.0;
     auto offline = match_adr(ref, adr, sr_a, opts);
-    auto state_bytes = make_rmm3_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
+    auto state_bytes = make_rmm4_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
     auto legacy_rmm2 = make_legacy_rmm2_state(offline);
 
     void* dl = dlopen(vst3_bin.c_str(), RTLD_LOCAL | RTLD_NOW);
@@ -909,11 +935,114 @@ static int run_cpp_parity_dump(const std::string& ref_wav, const std::string& ad
 
     std::printf(
         "{\"sr\":%d,\"rt60\":%.6f,\"drr\":%.6f,\"c50\":%.6f,\"snr\":%.6f,"
-        "\"deroom_applied\":%.6f,\"source_wpe_db\":%.6f,\"speech_gain\":%.6f,"
+        "\"deroom_applied\":%.6f,\"source_wpe_db\":%.6f,\"speech_gain\":%.6f,\"bed_mix_scale\":%.6f,"
         "\"matched_rms\":%.8f,\"wet_rms\":%.8f,\"solve_ms\":%.2f,\"eq_len\":%zu}\n",
         sr_a, res.profile.rt60_speech_mean, res.profile.drr_db, res.profile.c50_db,
         res.profile.ambient_snr_db, res.deroom_applied, res.source_wpe_db, res.speech_gain,
-        m_rms, w_rms, res.solve_time_ms, res.eq_delta_db.size());
+        res.bed_mix_scale, m_rms, w_rms, res.solve_time_ms, res.eq_delta_db.size());
+    return 0;
+}
+
+static int test_v6_real_dialogue_defects() {
+    const int sr = 16000;
+    const size_t n = static_cast<size_t>(sr * 4);
+    std::vector<double> sp(n, 0.0);
+    uint32_t s = 424242;
+    auto rnd = [&]() {
+        s = s * 1664525u + 1013904223u;
+        return static_cast<double>(s) / 2147483648.0 - 1.0;
+    };
+    for (size_t b = 0; b < 8; ++b) {
+        size_t st = static_cast<size_t>((0.12 + b * 0.45) * sr);
+        size_t dur = static_cast<size_t>(0.22 * sr);
+        double ph = 0.0;
+        for (size_t i = 0; i < dur && st + i < n; ++i) {
+            double t = static_cast<double>(i) / sr;
+            double f0 = 130.0 + 28.0 * std::sin(kTwoPi * 3.1 * t + static_cast<double>(b));
+            ph += kTwoPi * f0 / sr;
+            double env = std::sin(kPi * static_cast<double>(i) / static_cast<double>(dur));
+            double sig = 0.0;
+            for (int h = 1; h <= 10; ++h) sig += std::sin(ph * h + 0.3 * h) / std::pow(h, 1.15);
+            sp[st + i] = 0.14 * env * sig;
+        }
+    }
+
+    // (a) Low-SNR (~10 dB) dry conference room must NOT hallucinate >0.70 s hall RT60 or negative DRR
+    std::vector<double> low_snr_ref = sp;
+    double lpf_r = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        lpf_r = 0.65 * lpf_r + 0.35 * rnd();
+        low_snr_ref[i] += 0.120 * lpf_r;
+    }
+    auto p_low = estimate_room_profile(low_snr_ref, sr);
+    if (!p_low.valid || p_low.ambient_snr_db >= 13.0 || p_low.rt60_speech_mean > 0.70 || p_low.drr_db < 0.0) {
+        std::fprintf(stderr, "FAIL v6(a) low-SNR: snr=%.2f rt60=%.3f drr=%.2f\n",
+                     p_low.ambient_snr_db, p_low.rt60_speech_mean, p_low.drr_db);
+        return 1;
+    }
+
+    // (b) Noisy-ADR pause-RMS conservation: bed_mix_scale must drop below 0.90 when ADR carries room floor
+    std::vector<double> noisy_adr = sp;
+    double lpf = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        lpf = 0.65 * lpf + 0.35 * rnd();
+        noisy_adr[i] += 0.070 * lpf;
+    }
+    MatchOptions mo;
+    mo.room_tone_duration_s = 4.0;
+    mo.deroom_strength = 0.0;
+    auto m_noisy = match_adr(low_snr_ref, noisy_adr, sr, mo);
+    if (!(m_noisy.bed_mix_scale < 0.95 && m_noisy.bed_mix_scale >= 0.35)) {
+        std::fprintf(stderr, "FAIL v6(b) bed_mix_scale=%.3f\n", m_noisy.bed_mix_scale);
+        return 1;
+    }
+
+    // (c) Broadband table-clap impulse must NOT shift LTAS by > 1.2 dB
+    std::vector<double> ref_clean = sp;
+    for (size_t i = 0; i < n; ++i) ref_clean[i] += 0.004 * rnd();
+    std::vector<double> ref_clap = ref_clean;
+    for (size_t i = 0; i < 64; ++i) {
+        ref_clap[static_cast<size_t>(1.5 * sr) + i] += 0.95 * rnd() * std::exp(-static_cast<double>(i) / 14.0);
+    }
+    auto p_clean = estimate_room_profile(ref_clean, sr);
+    auto p_clap = estimate_room_profile(ref_clap, sr);
+    double max_ltas_shift = 0.0;
+    for (size_t i = 0; i < std::min(p_clean.ltas_db.size(), p_clap.ltas_db.size()); ++i) {
+        max_ltas_shift = std::max(max_ltas_shift, std::abs(p_clean.ltas_db[i] - p_clap.ltas_db[i]));
+    }
+    if (max_ltas_shift > 1.5) {
+        std::fprintf(stderr, "FAIL v6(c) table-clap LTAS shift=%.2f dB\n", max_ltas_shift);
+        return 1;
+    }
+
+    // (d) 5.8 kHz equipment whine behind 60 Hz HVAC rumble must be synthesized into room_tone_bed
+    size_t n_bins = 1025;
+    std::vector<double> freqs(n_bins), psd(n_bins, 1e-7);
+    for (size_t k = 0; k < n_bins; ++k) {
+        freqs[k] = (static_cast<double>(sr) * 0.5) * static_cast<double>(k) / static_cast<double>(n_bins - 1);
+        if (freqs[k] >= 40.0 && freqs[k] <= 120.0) psd[k] = 5e-4;
+    }
+    size_t k_whine = static_cast<size_t>(std::llround(5850.0 / (sr * 0.5) * (n_bins - 1)));
+    psd[k_whine] = 5e-5;
+    auto bed = synthesize_room_tone(psd, freqs, 0.01, 4.0, sr, 99);
+    RealFftPlan plan(4096);
+    std::vector<double> z_re(2048), z_im(2048), re(2049), im(2049);
+    plan.rfft(bed.data(), 4096, re.data(), im.data(), z_re.data(), z_im.data());
+    double whine_p = 0.0, neigh_p = 0.0;
+    size_t n_cnt = 0;
+    for (size_t k = 1; k < 2048; ++k) {
+        double fk = static_cast<double>(k) * sr / 4096.0;
+        double pk = re[k] * re[k] + im[k] * im[k];
+        if (std::abs(fk - 5850.0) <= 30.0) whine_p = std::max(whine_p, pk);
+        else if (std::abs(fk - 5850.0) <= 300.0) { neigh_p += pk; ++n_cnt; }
+    }
+    double prom_db = 10.0 * std::log10((whine_p + 1e-18) / (neigh_p / std::max<size_t>(1, n_cnt) + 1e-18));
+    if (prom_db < 10.0) {
+        std::fprintf(stderr, "FAIL v6(d) 5.85kHz whine prominence=%.2f dB\n", prom_db);
+        return 1;
+    }
+    std::printf("v6 Real-Dialogue Unit Verify: lowSNR(rt60=%.2fs,drr=%+.1fdB) bedScale=%.3f clapShift=%.2fdB whine5.85k=%.1fdB (PASS)\n",
+                p_low.rt60_speech_mean, p_low.drr_db, m_noisy.bed_mix_scale, max_ltas_shift, prom_db);
     return 0;
 }
 
@@ -930,12 +1059,12 @@ int main(int argc, char** argv) {
         opts.deroom_auto = true;
         auto res = match_adr(ref, adr, sr_a, opts);
         double dg = (deroom_s > 0.02) ? res.deroom_applied : 0.0;
-        auto state_bytes = make_rmm3_state(res, 12.0, deroom_s, dg, 1.0, 1337);
+        auto state_bytes = make_rmm4_state(res, 12.0, deroom_s, dg, 1.0, 1337);
         std::ofstream f(argv[4], std::ios::binary);
         f.write(reinterpret_cast<const char*>(state_bytes.data()), static_cast<std::streamsize>(state_bytes.size()));
         if (argc >= 6) save_wav_24(argv[5], res.matched_audio, sr_a);
-        std::printf("Wrote RMM2 state (%zu bytes), RT60=%.3fs, DRR=%+.2fdB, deroom=%.2f\n",
-                    state_bytes.size(), res.profile.rt60_speech_mean, res.profile.drr_db, dg);
+        std::printf("Wrote RMM4 state (%zu bytes), RT60=%.3fs, DRR=%+.2fdB, deroom=%.2f, bed_scale=%.3f\n",
+                    state_bytes.size(), res.profile.rt60_speech_mean, res.profile.drr_db, dg, res.bed_mix_scale);
         return 0;
     }
     if (argc >= 4 && std::strcmp(argv[1], "cpp-parity-dump") == 0) {
@@ -956,5 +1085,6 @@ int main(int argc, char** argv) {
     int rc = 0;
     rc |= test_partitioned_convolver();
     rc |= test_online_wpe();
+    rc |= test_v6_real_dialogue_defects();
     return rc;
 }

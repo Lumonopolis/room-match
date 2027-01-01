@@ -140,6 +140,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
     std::vector<double> fitted_eq_freqs;
     std::vector<double> fitted_eq_delta;
     double fitted_speech_gain = 1.0;
+    double fitted_bed_mix_scale = 1.0;
     double bed_duration_s = 12.0;
     uint32_t seed = 1337;
     uint64_t generation = 0;
@@ -315,14 +316,48 @@ struct RoomMatchPlugin : public PluginUiBridge {
                              ? eq.eq_fir
                              : synthesize_eq_fir_from_delta(eq.eq_freqs, eq.eq_delta_db, sr, p.eq);
         auto adr_eq_wet = fft_convolve(adr_wet, eq_scaled, dr.audio.size());
+        auto adr_eq = fft_convolve(dr.audio, eq_scaled, dr.audio.size());
         double adr_rms = active_speech_rms(adr_eq_wet, sr, 0.0);
         double gain = std::max(0.05, std::min(20.0, eff.speech_rms / std::max(adr_rms, 1e-8)));
+        double target_amb_rms = eff.ambient_rms * std::max(0.0, std::min(2.0, p.room_tone));
+        double bed_scale = 1.0;
+        size_t flen = std::max<size_t>(64, static_cast<size_t>(std::llround(0.020 * sr)));
+        size_t n_fp = adr_eq.size() / flen;
+        if (n_fp >= 8 && target_amb_rms > 1e-8 && !ir.empty()) {
+            double dir_scale = gain * ir[0];
+            std::vector<double> fp_s(n_fp);
+            for (size_t f = 0; f < n_fp; ++f) {
+                double s = 0.0;
+                const double* px = adr_eq.data() + f * flen;
+                for (size_t i = 0; i < flen; ++i) {
+                    double v = px[i] * dir_scale;
+                    s += v * v;
+                }
+                fp_s[f] = s / static_cast<double>(flen);
+            }
+            std::sort(fp_s.begin(), fp_s.end());
+            double idx90 = 0.90 * static_cast<double>(n_fp - 1);
+            size_t lo90 = static_cast<size_t>(std::floor(idx90));
+            size_t hi90 = std::min(n_fp - 1, lo90 + 1);
+            double sp_p = fp_s[lo90] * (1.0 - (idx90 - lo90)) + fp_s[hi90] * (idx90 - lo90);
+            size_t k_low = std::max<size_t>(2, static_cast<size_t>(std::llround(0.04 * static_cast<double>(n_fp))));
+            double p_low_src = 0.0;
+            for (size_t i = 0; i < k_low; ++i) p_low_src += fp_s[i];
+            p_low_src /= static_cast<double>(k_low);
+            bool is_stat = fp_s[k_low - 1] <= 4.0 * std::max(fp_s[0], 1e-18);
+            if (is_stat && p_low_src < 0.04 * sp_p &&
+                (eff.ambient_snr_db < 26.0 || p_low_src > 0.004 * sp_p)) {
+                double p_tgt = target_amb_rms * target_amb_rms;
+                bed_scale = std::max(0.35, std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18)));
+            }
+        }
         {
             std::lock_guard<std::mutex> lk(state_mutex);
             fitted_eq_fir = std::move(eq.eq_fir);
             fitted_eq_freqs = std::move(eq.eq_freqs);
             fitted_eq_delta = std::move(eq.eq_delta_db);
             fitted_speech_gain = gain;
+            fitted_bed_mix_scale = bed_scale;
             char msg[128];
             std::snprintf(msg, sizeof(msg), "Matched EQ + Level (%.1fdB) | Source WPE %.1fdB",
                           20.0 * std::log10(std::max(gain, 1e-6)), dr.source_wpe_db);
@@ -336,6 +371,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
         RoomProfile prof;
         std::vector<double> eq_fir, eq_freqs, eq_delta;
         double sp_gain = 1.0;
+        double bed_scale = 1.0;
         double bed_dur = 12.0;
         uint32_t cur_seed = 1337;
         uint64_t gen = 0;
@@ -346,6 +382,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
             eq_freqs = fitted_eq_freqs;
             eq_delta = fitted_eq_delta;
             sp_gain = fitted_speech_gain;
+            bed_scale = fitted_bed_mix_scale;
             bed_dur = bed_duration_s;
             cur_seed = seed;
             gen = ++generation;
@@ -356,7 +393,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
         const std::vector<double>* eq_ptr = eq_fir.empty() ? nullptr : &eq_fir;
         const std::vector<double>* eq_f_ptr = eq_freqs.empty() ? nullptr : &eq_freqs;
         const std::vector<double>* eq_d_ptr = eq_delta.empty() ? nullptr : &eq_delta;
-        auto snap = build_dsp_snapshot(prof, eq_ptr, eq_f_ptr, eq_d_ptr, sp_gain, p, sr, cur_seed, gen, bed_dur);
+        auto snap = build_dsp_snapshot(prof, eq_ptr, eq_f_ptr, eq_d_ptr, sp_gain, p, sr, cur_seed, gen, bed_dur, bed_scale);
 
         {
             std::lock_guard<std::mutex> lk(state_mutex);
@@ -428,6 +465,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
                             fitted_eq_freqs.clear();
                             fitted_eq_delta.clear();
                             fitted_speech_gain = 1.0;
+                            fitted_bed_mix_scale = 1.0;
                             char msg[128];
                             std::snprintf(msg, sizeof(msg), "Loaded Ref WAV: RT60 %.2fs, DRR %+.1fdB",
                                           prof.rt60_speech_mean, prof.drr_db);
@@ -461,6 +499,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
                             fitted_eq_freqs.clear();
                             fitted_eq_delta.clear();
                             fitted_speech_gain = 1.0;
+                            fitted_bed_mix_scale = 1.0;
                             char msg[128];
                             std::snprintf(msg, sizeof(msg), "Learned Room: RT60 %.2fs, DRR %+.1fdB, C50 %+.1fdB",
                                           prof.rt60_speech_mean, prof.drr_db, prof.c50_db);
@@ -763,8 +802,8 @@ bool state_save(const clap_plugin_t* plug, const clap_ostream_t* stream) {
     if (!plug || !stream || !stream->write) return false;
     auto* self = static_cast<RoomMatchPlugin*>(plug->plugin_data);
     std::vector<uint8_t> buf;
-    buf.insert(buf.end(), {'R', 'M', 'M', '3'});
-    uint32_t ver = 3;
+    buf.insert(buf.end(), {'R', 'M', 'M', '4'});
+    uint32_t ver = 4;
     append_pod(buf, ver);
     PluginParams p = self->get_params_snapshot();
     for (uint32_t i = 0; i < kNumParams; ++i) append_pod(buf, p.get(i));
@@ -779,6 +818,7 @@ bool state_save(const clap_plugin_t* plug, const clap_ostream_t* stream) {
         append_dvec(buf, self->fitted_eq_fir);
         append_dvec(buf, self->fitted_eq_freqs);
         append_dvec(buf, self->fitted_eq_delta);
+        append_pod(buf, self->fitted_bed_mix_scale);
     }
     size_t written = 0;
     while (written < buf.size()) {
@@ -802,13 +842,14 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
         if (buf.size() > 4 * 1024 * 1024) return false;
     }
     if (buf.size() < 8) return false;
+    bool is_rmm4 = (std::memcmp(buf.data(), "RMM4", 4) == 0);
     bool is_rmm3 = (std::memcmp(buf.data(), "RMM3", 4) == 0);
     bool is_rmm2 = (std::memcmp(buf.data(), "RMM2", 4) == 0);
-    if (!is_rmm3 && !is_rmm2) return false;
+    if (!is_rmm4 && !is_rmm3 && !is_rmm2) return false;
     size_t off = 4;
     uint32_t ver = 0;
     if (!extract_pod(buf.data(), buf.size(), off, ver)) return false;
-    if ((is_rmm3 && ver != 3) || (is_rmm2 && ver != 2)) return false;
+    if ((is_rmm4 && ver != 4) || (is_rmm3 && ver != 3) || (is_rmm2 && ver != 2)) return false;
     PluginParams p;
     for (uint32_t i = 0; i < kNumParams; ++i) {
         double v = 0.0;
@@ -816,18 +857,22 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
         p.set(i, v);
     }
     uint32_t seed_v = 1337;
-    double bed_dur = 12.0, sp_gain = 1.0, dg = 0.0;
+    double bed_dur = 12.0, sp_gain = 1.0, dg = 0.0, bscale = 1.0;
     RoomProfile prof;
     std::vector<double> eq_fir, eq_freqs, eq_delta;
     if (!extract_pod(buf.data(), buf.size(), off, seed_v)) return false;
     if (!extract_pod(buf.data(), buf.size(), off, bed_dur) || !std::isfinite(bed_dur)) return false;
     if (!extract_pod(buf.data(), buf.size(), off, sp_gain) || !std::isfinite(sp_gain) || sp_gain <= 0.0) return false;
     if (!extract_pod(buf.data(), buf.size(), off, dg) || !std::isfinite(dg)) return false;
-    if (!deserialize_profile(buf.data(), buf.size(), off, prof, is_rmm3)) return false;
+    if (!deserialize_profile(buf.data(), buf.size(), off, prof, is_rmm3 || is_rmm4)) return false;
     if (!extract_dvec(buf.data(), buf.size(), off, eq_fir, 8192)) return false;
     if (!extract_dvec(buf.data(), buf.size(), off, eq_freqs, 128)) return false;
     if (!extract_dvec(buf.data(), buf.size(), off, eq_delta, 128)) return false;
     if (eq_freqs.size() != eq_delta.size()) return false;
+    if (is_rmm4) {
+        if (!extract_pod(buf.data(), buf.size(), off, bscale) || !std::isfinite(bscale)) return false;
+        bscale = std::max(0.35, std::min(1.0, bscale));
+    }
 
     sp_gain = std::max(0.01, std::min(100.0, sp_gain));
     dg = std::max(0.0, std::min(1.0, dg));
@@ -843,6 +888,7 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
         self->seed = seed_v;
         self->bed_duration_s = bed_dur;
         self->fitted_speech_gain = sp_gain;
+        self->fitted_bed_mix_scale = bscale;
         self->base_profile = prof;
         self->captured_adr_mono.clear();
         self->fitted_eq_fir = std::move(eq_fir);

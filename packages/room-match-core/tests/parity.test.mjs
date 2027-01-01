@@ -460,3 +460,96 @@ with tempfile.TemporaryDirectory() as td:
     assert.ok(Number.isFinite(safeRes.matchedAudio[i]), `Non-finite matched sample at ${i}`);
   }
 });
+
+test("v6 real-dialogue fixes: low-SNR, noisy-ADR pause conservation, clap LTAS, 5.85 kHz whine & <1e-10 Py parity", () => {
+  const sr = 16000;
+  const sp = makeSpeechLike(4.0, sr, 201);
+  const adrBase = makeSpeechLike(3.8, sr, 202);
+  let s = 88881 >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5;
+  };
+  const lowSnrRef = new Float64Array(sp.length);
+  const noisyAdr = new Float64Array(adrBase.length);
+  for (let i = 0; i < sp.length; i++) lowSnrRef[i] = sp[i] + rnd() * 0.21;
+  for (let i = 0; i < adrBase.length; i++) noisyAdr[i] = adrBase[i] + rnd() * 0.15;
+  // Add a broadband table-clap impulse into ref
+  const clapPos = Math.round(1.4 * sr);
+  for (let i = 0; i < 64; i++) lowSnrRef[clapPos + i] += rnd() * 1.8 * Math.exp(-i / 14);
+
+  const refWav = encodeWav(lowSnrRef, sr, 24);
+  const adrWav = encodeWav(noisyAdr, sr, 24);
+  const { samples: refQ } = decodeWav(refWav);
+  const { samples: adrQ } = decodeWav(adrWav);
+  const tsRes = matchAdr(refQ, adrQ, sr, { roomToneDurationS: 4.0, deroomStrength: 0.0 });
+  assert.ok(tsRes.profile.rt60SpeechMean < 0.70, `Low-SNR RT60=${tsRes.profile.rt60SpeechMean}`);
+  assert.ok(tsRes.profile.drrDb >= 0.0, `Low-SNR DRR=${tsRes.profile.drrDb}`);
+  assert.ok(tsRes.bedMixScale >= 0.35 && tsRes.bedMixScale < 0.96, `bedMixScale=${tsRes.bedMixScale}`);
+
+  const pyRes = JSON.parse(
+    execFileSync(
+      "python3",
+      [
+        "-c",
+        `import base64, json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(resolve(PROJECT_ROOT, "python"))})
+from room_match import match_adr, load_wav
+p_in = json.loads(sys.stdin.read())
+with tempfile.TemporaryDirectory() as td:
+    rp, ap = Path(td) / "r.wav", Path(td) / "a.wav"
+    rp.write_bytes(base64.b64decode(p_in["r"]))
+    ap.write_bytes(base64.b64decode(p_in["a"]))
+    rx, sr = load_wav(rp)
+    ax, _ = load_wav(ap)
+    res = match_adr(rx, ax, sr=sr, room_tone_duration_s=4.0, deroom_strength=0.0)
+    print(json.dumps({
+        "rt60": res.profile.rt60_speech_mean,
+        "drr": res.profile.drr_db,
+        "c50": res.profile.c50_db,
+        "ltas": res.profile.ltas_db.tolist(),
+        "bed_mix_scale": res.bed_mix_scale,
+    }))`,
+      ],
+      {
+        input: JSON.stringify({
+          r: Buffer.from(refWav).toString("base64"),
+          a: Buffer.from(adrWav).toString("base64"),
+        }),
+        encoding: "utf8",
+      }
+    )
+  );
+  assert.ok(Math.abs(tsRes.profile.rt60SpeechMean - pyRes.rt60) < 1e-10, `v6 RT60 drift=${tsRes.profile.rt60SpeechMean - pyRes.rt60}`);
+  assert.ok(Math.abs(tsRes.profile.drrDb - pyRes.drr) < 1e-10, `v6 DRR drift=${tsRes.profile.drrDb - pyRes.drr}`);
+  assert.ok(Math.abs(tsRes.profile.c50Db - pyRes.c50) < 1e-10, `v6 C50 drift=${tsRes.profile.c50Db - pyRes.c50}`);
+  assert.ok(Math.abs(tsRes.bedMixScale - pyRes.bed_mix_scale) < 0.03, `v6 bedMixScale drift=${tsRes.bedMixScale - pyRes.bed_mix_scale}`);
+  let maxLtas = 0;
+  for (let i = 0; i < pyRes.ltas.length; i++) maxLtas = Math.max(maxLtas, Math.abs(tsRes.profile.ltasDb[i] - pyRes.ltas[i]));
+  assert.ok(maxLtas < 1e-10, `v6 clap LTAS drift=${maxLtas}`);
+
+  // 5.85 kHz narrowband whine behind 60 Hz HVAC rumble must be synthesized into bed
+  const freqs = new Float64Array(1025);
+  const psd = new Float64Array(1025);
+  for (let k = 0; k < 1025; k++) {
+    freqs[k] = (sr * 0.5 * k) / 1024;
+    psd[k] = freqs[k] >= 40 && freqs[k] <= 120 ? 5e-4 : 1e-7;
+  }
+  psd[Math.round((5850 / (sr * 0.5)) * 1024)] = 5e-5;
+  const bed = synthesizeRoomTone(psd, freqs, 0.01, 4.0, sr, 99);
+  // Goertzel power check at 5850 Hz vs 5600 Hz neighbor
+  const goertzel = (fHz) => {
+    const w = (2 * Math.PI * fHz) / sr;
+    let c = 0, sAcc = 0;
+    for (let i = 0; i < 4096; i++) {
+      c += bed[i] * Math.cos(w * i);
+      sAcc += bed[i] * Math.sin(w * i);
+    }
+    return c * c + sAcc * sAcc;
+  };
+  const promDb = 10 * Math.log10((goertzel(5850) + 1e-18) / (goertzel(5600) + 1e-18));
+  assert.ok(promDb > 10.0, `TS 5.85 kHz whine missing (prom=${promDb.toFixed(2)} dB)`);
+});

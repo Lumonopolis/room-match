@@ -334,6 +334,7 @@ export interface MatchResult {
   solveTimeMs: number;
   deroomApplied: number;
   sourceWpeDb: number;
+  bedMixScale?: number;
 }
 
 function makeRng(seed: number): { uniform: () => number; gaussian: () => number } {
@@ -778,16 +779,17 @@ export function synthesizeRoomTone(
   psdGrid[0] = 0;
   for (let k = 0; k < psdGrid.length; k++) if (psdGrid[k] < 0) psdGrid[k] = 0;
 
-  // 1. Separate narrowband tonal hums (> +6 dB above local 15-bin median in 40..4000 Hz)
+  // 1. Separate narrowband tonal peaks (> +6 dB above local 15-bin median in 40..min(8000, 0.45*sr) Hz)
   const stochPsd = psdGrid.slice();
-  const tonalBins: Array<[number, number]> = [];
+  const tonalCands: Array<[number, number, number, number]> = [];
   let meanPsd = 1e-18;
   for (let k = 0; k < psdGrid.length; k++) meanPsd += psdGrid[k];
   meanPsd /= psdGrid.length;
+  const fTonalMax = Math.min(8000.0, 0.45 * sr);
   const tmpMed = new Float64Array(15);
   for (let k = 1; k < freqs.length - 1; k++) {
     const fk = freqs[k];
-    if (fk >= 40 && fk <= 4000 && psdGrid[k] > meanPsd * 0.5) {
+    if (fk >= 40 && fk <= fTonalMax && psdGrid[k] > meanPsd * 1e-3) {
       const lo = Math.max(1, k - 7);
       const hi = Math.min(freqs.length - 1, k + 8);
       const len = hi - lo;
@@ -796,10 +798,18 @@ export function synthesizeRoomTone(
       sub.sort();
       const med = len % 2 === 1 ? sub[len >> 1] : 0.5 * (sub[(len >> 1) - 1] + sub[len >> 1]);
       if (psdGrid[k] > 4.0 * Math.max(med, 1e-18)) {
-        tonalBins.push([k, psdGrid[k] - med]);
-        stochPsd[k] = med;
+        const prom = psdGrid[k] / Math.max(med, 1e-18);
+        tonalCands.push([prom, k, psdGrid[k] - med, med]);
       }
     }
+  }
+  tonalCands.sort((a, b) => (b[0] !== a[0] ? b[0] - a[0] : a[1] - b[1]));
+  const tonalBins: Array<[number, number]> = [];
+  const nSel = Math.min(16, tonalCands.length);
+  for (let ti = 0; ti < nSel; ti++) {
+    const [, k, tPow, med] = tonalCands[ti];
+    tonalBins.push([k, tPow]);
+    stochPsd[k] = med;
   }
 
   const magGrid = new Float64Array(freqs.length);
@@ -1001,20 +1011,53 @@ export function matchAdr(
   }
 
   const bedDur = opts.roomToneDurationS ?? Math.max(adr.length / sr, 1.0);
+  const targetAmbRms = effectiveProfile.ambientRms * Math.max(0, Math.min(2.0, roomToneStrength));
   const roomToneBed = synthesizeRoomTone(
     effectiveProfile.ambientPsd,
     effectiveProfile.ambientFreqs,
-    effectiveProfile.ambientRms * Math.max(0, Math.min(2.0, roomToneStrength)),
+    targetAmbRms,
     bedDur,
     sr,
     seed + 17,
     effectiveProfile.ambientModDb ?? [0.65, 0.45, 0.55]
   );
 
+  let bedMixScale = 1.0;
+  const frameLenP = Math.max(64, Math.round(0.02 * sr));
+  const nFp = Math.floor(adrEq.length / frameLenP);
+  if (nFp >= 8 && targetAmbRms > 1e-8) {
+    const dirScale = gain * d0;
+    const fpSrc = new Float64Array(nFp);
+    for (let f = 0; f < nFp; f++) {
+      let s = 0;
+      const base = f * frameLenP;
+      for (let i = 0; i < frameLenP; i++) {
+        const v = adrEq[base + i] * dirScale;
+        s += v * v;
+      }
+      fpSrc[f] = s / frameLenP;
+    }
+    fpSrc.sort();
+    const spP = percentile(fpSrc, 90);
+    const kLow = Math.max(2, Math.round(0.04 * nFp));
+    let pLowSrc = 0;
+    for (let i = 0; i < kLow; i++) pLowSrc += fpSrc[i];
+    pLowSrc /= kLow;
+    const isStationaryFloor = fpSrc[kLow - 1] <= 4.0 * Math.max(fpSrc[0], 1e-18);
+    if (
+      isStationaryFloor &&
+      pLowSrc < 0.04 * spP &&
+      (effectiveProfile.ambientSnrDb < 26.0 || pLowSrc > 0.004 * spP)
+    ) {
+      const pTgt = targetAmbRms * targetAmbRms;
+      bedMixScale = Math.max(0.35, Math.sqrt(Math.max(0.0, pTgt - pLowSrc) / Math.max(pTgt, 1e-18)));
+    }
+  }
+
   const matchedAudio = new Float64Array(adr.length);
   let pk = 0;
   for (let i = 0; i < adr.length; i++) {
-    const v = adrEqWet[i] + roomToneBed[i % roomToneBed.length];
+    const v = adrEqWet[i] + roomToneBed[i % roomToneBed.length] * bedMixScale;
     matchedAudio[i] = v;
     const av = Math.abs(v);
     if (av > pk) pk = av;
@@ -1041,6 +1084,7 @@ export function matchAdr(
     solveTimeMs: performance.now() - t0,
     deroomApplied: dr.effectiveStrength,
     sourceWpeDb: dr.sourceWpeDb,
+    bedMixScale,
   };
 }
 

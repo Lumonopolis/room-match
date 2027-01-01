@@ -103,7 +103,8 @@ inline std::shared_ptr<DspSnapshot> build_dsp_snapshot(
     int sr,
     uint32_t seed,
     uint64_t generation,
-    double bed_duration_s = 12.0) {
+    double bed_duration_s = 12.0,
+    double bed_mix_scale = 1.0) {
     auto snap = std::make_shared<DspSnapshot>();
     snap->generation = generation;
     snap->sample_rate = sr;
@@ -180,6 +181,10 @@ inline std::shared_ptr<DspSnapshot> build_dsp_snapshot(
         snap->room_tone_bed = synthesize_room_tone(
             eff.ambient_psd, eff.ambient_freqs, amb_target, bed_duration_s, sr,
             seed + 17, eff.ambient_mod_db);
+        double bscale = std::max(0.35, std::min(1.0, bed_mix_scale));
+        if (bscale < 1.0) {
+            for (double& v : snap->room_tone_bed) v *= bscale;
+        }
     }
     return snap;
 }
