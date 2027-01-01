@@ -140,7 +140,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
     std::vector<double> fitted_eq_freqs;
     std::vector<double> fitted_eq_delta;
     double fitted_speech_gain = 1.0;
-    double fitted_bed_mix_scale = 1.0;
+    double fitted_src_noise_p = 0.0;
     double bed_duration_s = 12.0;
     uint32_t seed = 1337;
     uint64_t generation = 0;
@@ -319,19 +319,16 @@ struct RoomMatchPlugin : public PluginUiBridge {
         auto adr_eq = fft_convolve(dr.audio, eq_scaled, dr.audio.size());
         double adr_rms = active_speech_rms(adr_eq_wet, sr, 0.0);
         double gain = std::max(0.05, std::min(20.0, eff.speech_rms / std::max(adr_rms, 1e-8)));
-        double target_amb_rms = eff.ambient_rms * std::max(0.0, std::min(2.0, p.room_tone));
-        double bed_scale = 1.0;
+        double src_noise_p = 0.0;
         size_t flen = std::max<size_t>(64, static_cast<size_t>(std::llround(0.020 * sr)));
         size_t n_fp = adr_eq.size() / flen;
-        if (n_fp >= 8 && target_amb_rms > 1e-8 && !ir.empty()) {
-            double dir_scale = gain * ir[0];
+        if (n_fp >= 8) {
             std::vector<double> fp_s(n_fp);
             for (size_t f = 0; f < n_fp; ++f) {
                 double s = 0.0;
                 const double* px = adr_eq.data() + f * flen;
                 for (size_t i = 0; i < flen; ++i) {
-                    double v = px[i] * dir_scale;
-                    s += v * v;
+                    s += px[i] * px[i];
                 }
                 fp_s[f] = s / static_cast<double>(flen);
             }
@@ -341,14 +338,13 @@ struct RoomMatchPlugin : public PluginUiBridge {
             size_t hi90 = std::min(n_fp - 1, lo90 + 1);
             double sp_p = fp_s[lo90] * (1.0 - (idx90 - lo90)) + fp_s[hi90] * (idx90 - lo90);
             size_t k_low = std::max<size_t>(2, static_cast<size_t>(std::llround(0.04 * static_cast<double>(n_fp))));
-            double p_low_src = 0.0;
-            for (size_t i = 0; i < k_low; ++i) p_low_src += fp_s[i];
-            p_low_src /= static_cast<double>(k_low);
+            double p_low_eq = 0.0;
+            for (size_t i = 0; i < k_low; ++i) p_low_eq += fp_s[i];
+            p_low_eq /= static_cast<double>(k_low);
             bool is_stat = fp_s[k_low - 1] <= 4.0 * std::max(fp_s[0], 1e-18);
-            if (is_stat && p_low_src < 0.04 * sp_p &&
-                (eff.ambient_snr_db < 26.0 || p_low_src > 0.004 * sp_p)) {
-                double p_tgt = target_amb_rms * target_amb_rms;
-                bed_scale = std::max(0.35, std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18)));
+            if (is_stat && p_low_eq > 0.0 && p_low_eq < 0.04 * sp_p &&
+                (eff.ambient_snr_db < 26.0 || p_low_eq > 0.004 * sp_p)) {
+                src_noise_p = p_low_eq;
             }
         }
         {
@@ -357,7 +353,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
             fitted_eq_freqs = std::move(eq.eq_freqs);
             fitted_eq_delta = std::move(eq.eq_delta_db);
             fitted_speech_gain = gain;
-            fitted_bed_mix_scale = bed_scale;
+            fitted_src_noise_p = src_noise_p;
             char msg[128];
             std::snprintf(msg, sizeof(msg), "Matched EQ + Level (%.1fdB) | Source WPE %.1fdB",
                           20.0 * std::log10(std::max(gain, 1e-6)), dr.source_wpe_db);
@@ -371,7 +367,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
         RoomProfile prof;
         std::vector<double> eq_fir, eq_freqs, eq_delta;
         double sp_gain = 1.0;
-        double bed_scale = 1.0;
+        double src_noise_p = 0.0;
         double bed_dur = 12.0;
         uint32_t cur_seed = 1337;
         uint64_t gen = 0;
@@ -382,7 +378,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
             eq_freqs = fitted_eq_freqs;
             eq_delta = fitted_eq_delta;
             sp_gain = fitted_speech_gain;
-            bed_scale = fitted_bed_mix_scale;
+            src_noise_p = fitted_src_noise_p;
             bed_dur = bed_duration_s;
             cur_seed = seed;
             gen = ++generation;
@@ -393,7 +389,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
         const std::vector<double>* eq_ptr = eq_fir.empty() ? nullptr : &eq_fir;
         const std::vector<double>* eq_f_ptr = eq_freqs.empty() ? nullptr : &eq_freqs;
         const std::vector<double>* eq_d_ptr = eq_delta.empty() ? nullptr : &eq_delta;
-        auto snap = build_dsp_snapshot(prof, eq_ptr, eq_f_ptr, eq_d_ptr, sp_gain, p, sr, cur_seed, gen, bed_dur, bed_scale);
+        auto snap = build_dsp_snapshot(prof, eq_ptr, eq_f_ptr, eq_d_ptr, sp_gain, p, sr, cur_seed, gen, bed_dur, src_noise_p);
 
         {
             std::lock_guard<std::mutex> lk(state_mutex);
@@ -465,7 +461,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
                             fitted_eq_freqs.clear();
                             fitted_eq_delta.clear();
                             fitted_speech_gain = 1.0;
-                            fitted_bed_mix_scale = 1.0;
+                            fitted_src_noise_p = 0.0;
                             char msg[128];
                             std::snprintf(msg, sizeof(msg), "Loaded Ref WAV: RT60 %.2fs, DRR %+.1fdB",
                                           prof.rt60_speech_mean, prof.drr_db);
@@ -499,7 +495,7 @@ struct RoomMatchPlugin : public PluginUiBridge {
                             fitted_eq_freqs.clear();
                             fitted_eq_delta.clear();
                             fitted_speech_gain = 1.0;
-                            fitted_bed_mix_scale = 1.0;
+                            fitted_src_noise_p = 0.0;
                             char msg[128];
                             std::snprintf(msg, sizeof(msg), "Learned Room: RT60 %.2fs, DRR %+.1fdB, C50 %+.1fdB",
                                           prof.rt60_speech_mean, prof.drr_db, prof.c50_db);
@@ -767,7 +763,7 @@ const clap_plugin_params_t kParamsExt = {
     params_value_to_text, params_text_to_value, params_flush,
 };
 
-// --- CLAP State ("RMM2") ---
+// --- CLAP State ("RMM4", backward-compatible with RMM2 & RMM3) ---
 template <typename T>
 void append_pod(std::vector<uint8_t>& b, const T& v) {
     const uint8_t* p = reinterpret_cast<const uint8_t*>(&v);
@@ -818,7 +814,7 @@ bool state_save(const clap_plugin_t* plug, const clap_ostream_t* stream) {
         append_dvec(buf, self->fitted_eq_fir);
         append_dvec(buf, self->fitted_eq_freqs);
         append_dvec(buf, self->fitted_eq_delta);
-        append_pod(buf, self->fitted_bed_mix_scale);
+        append_pod(buf, self->fitted_src_noise_p);
     }
     size_t written = 0;
     while (written < buf.size()) {
@@ -857,7 +853,7 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
         p.set(i, v);
     }
     uint32_t seed_v = 1337;
-    double bed_dur = 12.0, sp_gain = 1.0, dg = 0.0, bscale = 1.0;
+    double bed_dur = 12.0, sp_gain = 1.0, dg = 0.0, src_noise_p = 0.0;
     RoomProfile prof;
     std::vector<double> eq_fir, eq_freqs, eq_delta;
     if (!extract_pod(buf.data(), buf.size(), off, seed_v)) return false;
@@ -870,8 +866,8 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
     if (!extract_dvec(buf.data(), buf.size(), off, eq_delta, 128)) return false;
     if (eq_freqs.size() != eq_delta.size()) return false;
     if (is_rmm4) {
-        if (!extract_pod(buf.data(), buf.size(), off, bscale) || !std::isfinite(bscale)) return false;
-        bscale = std::max(0.35, std::min(1.0, bscale));
+        if (!extract_pod(buf.data(), buf.size(), off, src_noise_p) ||
+            !std::isfinite(src_noise_p) || src_noise_p < 0.0 || src_noise_p > 1e6) return false;
     }
 
     sp_gain = std::max(0.01, std::min(100.0, sp_gain));
@@ -888,7 +884,7 @@ bool state_load(const clap_plugin_t* plug, const clap_istream_t* stream) {
         self->seed = seed_v;
         self->bed_duration_s = bed_dur;
         self->fitted_speech_gain = sp_gain;
-        self->fitted_bed_mix_scale = bscale;
+        self->fitted_src_noise_p = src_noise_p;
         self->base_profile = prof;
         self->captured_adr_mono.clear();
         self->fitted_eq_fir = std::move(eq_fir);

@@ -782,9 +782,9 @@ export function synthesizeRoomTone(
   // 1. Separate narrowband tonal peaks (> +6 dB above local 15-bin median in 40..min(8000, 0.45*sr) Hz)
   const stochPsd = psdGrid.slice();
   const tonalCands: Array<[number, number, number, number]> = [];
-  let meanPsd = 1e-18;
+  let meanPsd = 0;
   for (let k = 0; k < psdGrid.length; k++) meanPsd += psdGrid[k];
-  meanPsd /= psdGrid.length;
+  meanPsd = meanPsd / psdGrid.length + 1e-18;
   const fTonalMax = Math.min(8000.0, 0.45 * sr);
   const tmpMed = new Float64Array(15);
   for (let k = 1; k < freqs.length - 1; k++) {

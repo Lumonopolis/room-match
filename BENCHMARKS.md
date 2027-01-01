@@ -13,8 +13,8 @@ All results below are measured on **real measured room impulse responses** or **
 
 ### Real Simultaneous Multi-Microphone Location Dialogue (`n = 24`)
 
-- **AMI Meeting Corpus** (`edinburghcstr/ami`, `CC-BY-4.0`, `n = 16` pairs across rooms `ES2004`, `EN2002`, `IS1009`, `TS3003`): simultaneous close headset (`IHM`) matched into distant tabletop array (`SDM`) using disjoint utterance slices from the same speaker in the same live room (`7–18 dB` SNR, real non-stationary conference noise, table claps, and mic bleed).
-- **ICSI Meeting Corpus** (`n = 8` pairs across `Bdb001`, `Bns001`): simultaneous close headset matched into distant tabletop `PZM` microphone (`7–16 dB` SNR, including real `5.8 kHz` equipment whine).
+- **AMI Meeting Corpus** (`edinburghcstr/ami`, `CC-BY-4.0`, `n = 16` pairs across rooms `ES2004`, `EN2002`, `IS1009`, `TS3003`): simultaneous close headset (`IHM`) matched into distant tabletop array (`SDM`) using disjoint utterance slices from the same speaker in the same live room (`9.1–18.9 dB` reference SNR, real non-stationary conference noise, table claps, and mic bleed).
+- **ICSI Meeting Corpus** (`n = 8` pairs across rooms `Bdb001`, `Bns001`, `Bro003`): simultaneous close headset matched into distant tabletop `PZM` microphone (`6.5–11.6 dB` reference SNR / `6.8–16.2 dB` target SNR, including real `5.8 kHz` equipment whine).
 
 ### Legacy Research-Evaluation-Only Corpora (Local Eval Continuity Only — Never Redistributed)
 
@@ -39,7 +39,7 @@ Reproducible via `PYTHONPATH=python:. python3 bench/evaluate_openrir.py`. Raw JS
 
 ## Real Simultaneous Location Dialogue Benchmark (`AMI + ICSI`, `n = 24`, `16 kHz`)
 
-Raw JSON saved in [`bench/results/real_dialogue_v6_test.json`](bench/results/real_dialogue_v6_test.json). Evaluates real close-mic speech matched directly against simultaneous real distant-mic recordings (never convolved with synthetic RIRs):
+Raw JSON saved in [`bench/results/real_dialogue_v6_test.json`](bench/results/real_dialogue_v6_test.json) (prior v5 baseline receipt: [`bench/results/real_dialogue_v5_baseline.json`](bench/results/real_dialogue_v5_baseline.json)). Evaluates real close-mic speech matched directly against simultaneous real distant-mic recordings (never convolved with synthetic RIRs):
 
 | Suite & Method | Log-Mel L1 ↓ | Perceptual Mel L1 ↓ | STFT L1 ↓ | LTAS Shape (dB) ↓ | Pause RMS Bias (dB) ↓ | Wins vs `eq_fixed_reverb_tone` |
 |---|---:|---:|---:|---:|---:|---:|
@@ -47,7 +47,7 @@ Raw JSON saved in [`bench/results/real_dialogue_v6_test.json`](bench/results/rea
 | Combined (`n = 24`) — `eq_only` | 1.1186 | 0.8365 | 0.0158 | 3.78 | -5.00 | — |
 | Combined (`n = 24`) — `eq_plus_tone` | **0.4670** | **0.4065** | **0.0144** | **2.14** | **+0.35** | — |
 | Combined (`n = 24`) — `eq_fixed_reverb_tone` | 0.4763 | 0.4156 | 0.0152 | 2.36 | +0.97 | — |
-| Combined (`n = 24`) — `room_match` v5 *(prior)* | 0.4908 | 0.4292 | 0.0150 | 2.57 | +1.06 | 10 / 24 |
+| Combined (`n = 24`) — `room_match` v5 *(prior)* | 0.4908 | 0.4292 | 0.0153 | 2.57 | +1.06 | 8 / 24 |
 | **Combined (`n = 24`) — `room_match` v6** | **0.4672** | 0.4077 | 0.0148 | 2.31 | **+0.53** | **17 / 24** |
 | **AMI `IHM → SDM` (`n = 16`) — `eq_plus_tone`** | 0.4562 | 0.3991 | **0.0147** | **2.26** | -0.34 | — |
 | AMI `IHM → SDM` (`n = 16`) — `eq_fixed_reverb_tone` | 0.4505 | 0.3946 | 0.0155 | 2.40 | +0.51 | — |
@@ -68,13 +68,13 @@ Raw JSON saved in [`bench/results/real_dialogue_v6_test.json`](bench/results/rea
 
 | Method (`n = 7` AMI + ICSI Real Simultaneous Pairs) | Log-Mel L1 ↓ | Perceptual Mel L1 ↓ | STFT L1 ↓ | LTAS Shape (dB) ↓ | Median CPU Solve |
 |---|---:|---:|---:|---:|---:|
-| `Mimetic` shipped (`Rec-RIR` + Match EQ, no room tone) | 1.1307 | 0.8175 | 0.0139 | 3.60 | 214.9 s |
+| `Mimetic` shipped (`Rec-RIR` + Match EQ, no room tone) | 1.1307 | 0.8175 | 0.0139 | 3.60 | 215.3 s |
 | `eq_fixed_reverb_tone` | 0.4473 | 0.3828 | 0.0128 | 2.15 | — |
 | `eq_plus_tone` | 0.4433 | 0.3790 | 0.0123 | **1.85** | — |
-| **`room_match` v6** | **0.4388** *(v5: 0.4910)* | 0.3760 | 0.0125 | 2.02 | **184 ms (`1,166×` faster)** |
-| `Mimetic` + `room_match` room tone | **0.4262** | **0.3641** | **0.0121** | 1.96 | 214.9 s |
+| **`room_match` v6** | **0.4388** *(v5: 0.4642)* | 0.3760 | 0.0125 | 2.02 | **184 ms (`1,168×` faster)** |
+| `Mimetic` + `room_match` room tone | **0.4262** | **0.3641** | **0.0121** | 1.96 | 215.3 s |
 
-- `room_match` v6 beats shipped `Mimetic` on **7 / 7** real-dialogue clips, beats both `eq_plus_tone` and `eq_fixed_reverb_tone`, and narrows the gap to `Mimetic` + room tone to `0.0126` Log-Mel L1 at `1,166×` faster CPU latency.
+- `room_match` v6 beats shipped `Mimetic` on **7 / 7** real-dialogue clips, beats both `eq_plus_tone` and `eq_fixed_reverb_tone`, and narrows the gap to `Mimetic` + room tone to `0.0126` Log-Mel L1 at `1,168×` faster CPU latency (`215.3 s` median across the `n = 7` GT subset; `214.9 s` across all 8 attempted clips including a 2 s stress clip).
 
 ## Legacy Research-Evaluation Continuity Suites (`v6`)
 
@@ -161,10 +161,10 @@ Reproducible via `PYTHONPATH=python:. python3 bench/evaluate_deroom.py test` ([`
 
 Reproducible via `cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plugin/build -j && python3 plugin/tests/verify_reaper.py --save bench/results/plugin_reaper_verify.json`. Raw receipt: [`bench/results/plugin_reaper_verify.json`](bench/results/plugin_reaper_verify.json).
 
-- **Architecture & License Hygiene:** 100% permissive C++17 (`free-audio/clap` 1.2.9 MIT, `free-audio/clap-wrapper` v0.18.0 MIT, `vst3sdk` v3.8.0 MIT, `AudioUnitSDK` 1.1.0 Apache-2.0, `Celemony/ARA_SDK` 2.3.0 Apache-2.0; zero GPLv3). Zero locks or heap allocations on the real-time audio thread (`plug_process`), unbounded lock-free Treiber-stack retirement, atomic `ReadyEngine` swap with 20 ms equal-power crossfade, native macOS CoreGraphics/AppKit UI, backward-compatible `RMM4` state serialization (migrating legacy `RMM2` and `RMM3` chunks cleanly and carrying `bed_mix_scale`), exact single-`tanh` `scale_eq_delta_db` scaling, and lock-free atomic snapshot ARA2 `DocumentController` + `AudioSource` + `PlaybackRenderer` timeline rendering.
-- **Core DSP & v6 Unit Verification (`room_match_cpp_test`):** `PartitionedConvolver` achieves **`3.020e-14`** max error vs. offline `fft_convolve`; causal `OnlineDereverbWpe` verifies exact impulse latency (`384` @ 16 kHz / `768` @ 48 kHz) and suppresses reverberant inter-syllabic tails by **`2.69 dB`**; v6 unit tests pass low-SNR stability (`rt60 = 0.54 s`, `drr = +2.6 dB`), noisy-ADR `bed_mix_scale` attenuation (`0.940`), table-clap LTAS robustness (`1.16 dB` max shift), and `5.85 kHz` whine preservation (`+30.0 dB` prominence).
-- **C++ ↔ Python 48 kHz De-Room Parity (CC-BY-4.0 Lecture Hall `H1527` + Boxy `H3520`):** `0.00017 s` RT60 diff, `0.0006 dB` DRR diff, `0.0009 dB` C50 diff, `0.0002 dB` source WPE diff, `0.275 dB` matched RMS diff (different stochastic tail PRNGs), **`294.6 ms`** full C++ 48 kHz De-Room + Match solve.
-- **Direct CLAP & Steinberg VST3 Host Verification (`clap-host-verify` / `vst3-host-verify`):** Both `RoomMatch.clap` and `RoomMatch.vst3` achieve **`151.86 dB` SNR** (`max_err = 1.490e-08`), reject truncated/NaN/mismatched-vector corrupt states, migrate legacy `RMM2` and `RMM3` states cleanly, verify continuous `Match EQ` `0/50/100/150%` scaling, active `OnlineDereverbWpe` (`lat=768`), macOS Cocoa GUI lifecycle cleanup, live Sidechain Bus 1 Learn (`diff_rms = 0.1016`), and ARA2 mono-bus timeline rendering (`ARAFactory = Room Match`).
+- **Architecture & License Hygiene:** 100% permissive C++17 (`free-audio/clap` 1.2.9 MIT, `free-audio/clap-wrapper` v0.18.0 MIT, `vst3sdk` v3.8.0 MIT, `AudioUnitSDK` 1.1.0 Apache-2.0, `Celemony/ARA_SDK` 2.3.0 Apache-2.0; zero GPLv3). Zero locks or heap allocations on the real-time audio thread (`plug_process`), unbounded lock-free Treiber-stack retirement, atomic `ReadyEngine` swap with 20 ms equal-power crossfade, native macOS CoreGraphics/AppKit UI, backward-compatible `RMM4` state serialization (migrating legacy `RMM2` and `RMM3` chunks cleanly and carrying unit-gain `src_noise_floor_p` so `bed_mix_scale` recomputes live whenever `Room Tone`, `Match Level`, or `Reverb` changes), exact single-`tanh` `scale_eq_delta_db` scaling, and lock-free atomic snapshot ARA2 `DocumentController` + `AudioSource` + `PlaybackRenderer` timeline rendering.
+- **Core DSP & v6 Unit Verification (`room_match_cpp_test`):** `PartitionedConvolver` achieves **`3.020e-14`** max error vs. offline `fft_convolve`; causal `OnlineDereverbWpe` verifies exact impulse latency (`384` @ 16 kHz / `768` @ 48 kHz) and suppresses reverberant inter-syllabic tails by **`2.69 dB`**; v6 unit tests pass low-SNR stability (`rt60 = 0.54 s`, `drr = +2.6 dB`), noisy-ADR `bed_mix_scale` attenuation (`0.940`) + live `build_dsp_snapshot` recomputation across `Room Tone` (`0%`/`100%`/`200%`), `Match Level`, and `Reverb` changes, table-clap LTAS robustness (`1.16 dB` max shift), and `5.85 kHz` whine preservation (`+30.0 dB` prominence).
+- **C++ ↔ Python 48 kHz De-Room Parity (CC-BY-4.0 Lecture Hall `H1527` + Boxy `H3520`):** `0.00017 s` RT60 diff, `0.0006 dB` DRR diff, `0.0009 dB` C50 diff, `0.0002 dB` source WPE diff, `0.275 dB` matched RMS diff (different stochastic tail PRNGs), **`183.5 ms`** full C++ 48 kHz De-Room + Match solve.
+- **Direct CLAP & Steinberg VST3 Host Verification (`clap-host-verify` / `vst3-host-verify`):** Both `RoomMatch.clap` and `RoomMatch.vst3` achieve **`151.86 dB` SNR** (`max_err = 1.490e-08`), reject truncated/NaN/mismatched-vector corrupt states, migrate legacy `RMM2` and `RMM3` states cleanly, verify `RMM4` `src_noise_floor_p` save/load round-trip and live room-tone attenuation (`0.50×` target ratio), continuous `Match EQ` `0/50/100/150%` scaling, active `OnlineDereverbWpe` (`lat=768`), macOS Cocoa GUI lifecycle cleanup, live Sidechain Bus 1 Learn (`diff_rms = 0.1016`), and ARA2 mono-bus timeline rendering (`ARAFactory = Room Match`).
 - **Native Apple CoreAudio AUv2 Verification (`auv2-host-verify`):** `RoomMatch.component` passes `AudioToolbox` `AudioComponentRegister` → `AudioUnitInitialize` (`10` params) → `AudioUnitRender = 0` → `ARA2 = Room Match`.
 - **Live REAPER `7.79/macOS-arm64` Verification:** Isolated `-cfgfile` + `-batchconvert` render on primary-verified `CC-BY-4.0` `48 kHz` Lecture Hall audio confirms REAPER scans and indexes BOTH `RoomMatch.clap` and `RoomMatch.vst3`, renders `RoomMatch.clap` with learned `RMM4` state at **`129.48 dB` SNR** (`max_err = 1.192e-07`, `-0.21 dB` RMS diff vs. Python CLI), renders `RoomMatch.clap` with active Online RLS-WPE state (`diff_rms = 0.0795`), and instantiates/renders `RoomMatch.vst3` cleanly.
 
@@ -174,16 +174,16 @@ Reproducible via `cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && 
   - At `16 kHz`: `< 1e-10` across `wpe48_db`, `env_cv`, `log_std`, `c4_14_db`, `c32_db`, `c64_db`, `rip_hi_db`, `rip_u_db`, `rt_ml120`, `rt_ml224`, `rt60_speech_mean`, `drr_db`, `c50_db`, `ambient_mod_db`, `ltas_db` (including table-clap transient inputs), all `896` `early_hom_16k` samples, all `29` `modal_db` points, `dereverbWpe`, and all `1024` `eq_fir` taps.
   - At `48 kHz`: `< 0.05 dB` on `wpe48_db`/`drr_db`/`c50_db` and `< 0.01 s` on `rt60_speech_mean`.
 - **Solve Latency (CPU-only Apple Silicon under `nice -n 10`):**
-  - Python `16 kHz` 10 s clip: `154 ms` (`gate1_test.json`, `140 ms` `dev`); C++ native `48 kHz` full match + WPE (`plugin_reaper_verify.json`): `295 ms`.
+  - Python `16 kHz` 10 s clip: `154 ms` (`gate1_test.json`, `140 ms` `dev`); C++ native `48 kHz` full match + WPE (`plugin_reaper_verify.json`): `183 ms`.
   - Pure TypeScript / Node V8 (`@lumonopolis/room-match`): `< 1000 ms` CPU & wall on 10 s `48 kHz` dry solves, `< 1000 ms` wall with full 48 kHz WPE De-Room active, and `< 500 ms` CPU on cached slider render.
 - **Showcase Video & Audio Artifacts (100% `CC-BY-4.0` OpenRIR + LibriSpeech):** Frame-exact `30 fps` `1280×720` architectural-survey Studio showcase film ([`docs/assets/room-match-showcase.mp4`](docs/assets/room-match-showcase.mp4), `44.53 s`, H.264 Main `yuv420p` + `48 kHz` AAC, `+faststart`, reproducible via `bench/render_showcase_video.py`) plus `< 4.5 MB` animated WebP preview ([`docs/assets/room-match-showcase.webp`](docs/assets/room-match-showcase.webp)) featuring **Boxy Small Room (`H3520`) → Lecture Hall (`H1527`)** `De-Room → Re-Room`, **Boom-to-Lav Cut + Living Room-Tone Bridge (`TH Köln Classroom`)**, and **Doc Studio Pickup Fix (`IEEE ACE Office 2`)**; standalone `45.6 s` audio mix in [`docs/assets/showcase-demo.mp3`](docs/assets/showcase-demo.mp3) and isolated room-diagnostic + 60 s room-tone seam preview in [`docs/assets/ab-demo.mp3`](docs/assets/ab-demo.mp3).
 - **Zero-Click Living 60 s Room Tone:** Separates up to 16 narrowband tonal peaks (`40..min(8000, 0.45*sr) Hz`) as exact integer-cycle circular sinusoids from circular OLA stochastic noise (`sqrt(sum(win²))` COLA) modulated by strictly periodic 3-band organic air drift (`0.20×` loop-boundary step).
 - **Causal Minimum-Phase EQ & Post-Production I/O:** `> 92%` (`99.9%` typical) of FIR energy in the first 12.5% of taps; BWF `bext` `TimeReference` (`uint64` @ offset 338) preserved verbatim and rescaled with exact integer/BigInt arithmetic clamped to `2^64 - 1`; independent 2-channel Boom+Lav interleaved matching (`48 kHz 24-bit`); 100% wet parallel reverb stems; CLI `batch` mode.
-- **Bundle & UI QA (`web/qa/frontend-review.json`):** `35.7 KiB` (`36.6 kB`) gzip total (`2.08 KiB` HTML + `2.86 KiB` CSS + `30.80 KiB` JS), `0` console/page errors, `0` horizontal overflow or clipped/blocked controls across `1280×900` desktop and `390×844` mobile, and all 7 DAW exports (5 office exports + custom 2-ch BWF `TimeReference = 172800000` matched and wet WAVs) byte-identical across desktop and mobile.
+- **Bundle & UI QA (`web/qa/frontend-review.json`):** `35.52 KiB` (`36.37 kB`) gzip-9 total (`2.08 KiB` HTML + `2.84 KiB` CSS + `30.60 KiB` JS), `0` console/page errors, `0` horizontal overflow or clipped/blocked controls across `1280×900` desktop and `390×844` mobile, and all 7 DAW exports (5 office exports + custom 2-ch BWF `TimeReference = 172800000` matched and wet WAVs) byte-identical across desktop and mobile.
 
 ## Limits
 
 1. **Extreme `< 11 dB` SNR reference clips:** Below `11 dB` reference SNR on real multi-mic conference recordings, dense ambient noise masks late-tail reflections; v6 prevents wet-hall hallucination (`0.76 s → 0.41 s`, cutting `< 11 dB` Log-Mel from `0.552 → 0.510`), though plain EQ + room tone (`0.487`) still edges slightly ahead when room decay is buried under the noise floor.
 2. **Pure-DSP single-channel DRR floor on 4 s clips:** Single-channel 4–5 s speech hits an empirical pure-DSP `DRR` floor near `1.8–3.9 dB` MAE across clean corpora, with largest residuals on extreme `-7..-10 dB` `DRR` spaces. Both the Studio and DAW plugin expose live `RT60` and `DRR` trim sliders.
-3. **Upper-band specular detail vs. neural RIRs on hard reflective halls:** Homomorphic cepstral early-reflection extraction relies on voiced speech SNR (`100–5800 Hz`) and `256 ms` frame coherence (`RT60 < 1.65 s`). Where neural RIR models resolve direct paths cleanly, they can preserve sharper `> 4 kHz` reflection transients at `~288–1,166×` higher CPU cost and without room-tone synthesis.
+3. **Upper-band specular detail vs. neural RIRs on hard reflective halls:** Homomorphic cepstral early-reflection extraction relies on voiced speech SNR (`100–5800 Hz`) and `256 ms` frame coherence (`RT60 < 1.65 s`). Where neural RIR models resolve direct paths cleanly, they can preserve sharper `> 4 kHz` reflection transients at `~288–1,168×` higher CPU cost and without room-tone synthesis.
 4. **Non-stationary noise & Pro Tools `.ptx` relinking:** Ambient PSD extraction assumes a stationary or slowly drifting background bed during pauses (isolated impulses like table claps are masked, while overlapping voices or continuous sirens still need dialogue isolation). `room-match` ships native `CLAP + VST3 + AUv2 + ARA2` plugins plus BWF-timecoded `48 kHz 24-bit` WAV stems for Spot-to-Timecode in any DAW, but does not directly mutate `.ptx` session files.

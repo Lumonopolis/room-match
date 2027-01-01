@@ -57,7 +57,7 @@ static std::vector<uint8_t> make_rmm4_state(const MatchResult& res, double bed_d
     append_dvec(buf, res.eq_fir);
     append_dvec(buf, res.eq_freqs);
     append_dvec(buf, res.eq_delta_db);
-    append_pod(buf, res.bed_mix_scale);
+    append_pod(buf, res.src_noise_floor_p);
     return buf;
 }
 
@@ -286,14 +286,14 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
     {
         std::vector<uint8_t> trunc(state_bytes.begin(), state_bytes.begin() + 32);
         if (load_state_bytes(plug, state_ext, trunc)) {
-            std::fprintf(stderr, "FAIL: truncated RMM2 state accepted\n");
+            std::fprintf(stderr, "FAIL: truncated RMM4 state accepted\n");
             return 1;
         }
         auto nan_state = state_bytes;
         double nan_v = std::numeric_limits<double>::quiet_NaN();
         std::memcpy(nan_state.data() + 8 + 16, &nan_v, sizeof(double));  // param[2] = NaN
         if (load_state_bytes(plug, state_ext, nan_state)) {
-            std::fprintf(stderr, "FAIL: NaN RMM2 state accepted\n");
+            std::fprintf(stderr, "FAIL: NaN RMM4 state accepted\n");
             return 1;
         }
         // Mismatched rt60_freqs vs rt60_vals vector count
@@ -336,7 +336,7 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
         }
     }
 
-    // 2. Valid RMM3 state_load + state_save + exact zero-latency parity
+    // 2. Valid RMM4 state_load + state_save + exact zero-latency parity
     if (!load_state_bytes(plug, state_ext, state_bytes)) return 1;
     std::vector<uint8_t> saved;
     clap_ostream_t ostream{&saved, [](const clap_ostream_t* s, const void* src, uint64_t sz) -> int64_t {
@@ -411,6 +411,64 @@ static int run_clap_host_verify(const std::string& clap_bin, const std::string& 
     if (diff_50_100 < 1e-3 || diff_50_0 < 1e-3) {
         std::fprintf(stderr, "FAIL: Match EQ scaling not continuous (d50_100=%.4f, d50_0=%.4f)\n", diff_50_100, diff_50_0);
         return 1;
+    }
+
+    // 3b. Verify RMM4 src_noise_floor_p round-trip & live room-tone bed attenuation (bed_mix_scale < 1.0)
+    {
+        MatchResult res_no_floor = offline;
+        res_no_floor.src_noise_floor_p = 0.0;
+        MatchResult res_with_floor = offline;
+        double d0 = offline.room_ir.empty() ? 1.0 : offline.room_ir[0];
+        double dir_s = offline.speech_gain * d0;
+        double p_tgt = offline.profile.ambient_rms * offline.profile.ambient_rms;
+        res_with_floor.src_noise_floor_p = (0.75 * p_tgt) / std::max(dir_s * dir_s, 1e-18);  // target bscale = 0.50
+
+        auto st_nf = make_rmm4_state(res_no_floor, 12.0, 0.0, 0.0, 1.0, 1337);
+        auto st_wf = make_rmm4_state(res_with_floor, 12.0, 0.0, 0.0, 1.0, 1337);
+
+        auto render_silence_rms = [&](const std::vector<uint8_t>& st_bytes, std::vector<uint8_t>* saved_out = nullptr) {
+            if (!load_state_bytes(plug, state_ext, st_bytes)) return -1.0;
+            if (saved_out) {
+                saved_out->clear();
+                clap_ostream_t os{saved_out, [](const clap_ostream_t* s, const void* src, uint64_t sz) -> int64_t {
+                    auto* v = static_cast<std::vector<uint8_t>*>(s->ctx);
+                    const auto* b = static_cast<const uint8_t*>(src);
+                    v->insert(v->end(), b, b + sz);
+                    return static_cast<int64_t>(sz);
+                }};
+                if (!state_ext->save(plug, &os)) return -1.0;
+            }
+            if (!plug->activate(plug, static_cast<double>(sr_a), 1, kBlk)) return -1.0;
+            plug->start_processing(plug);
+            std::fill(inL.begin(), inL.end(), 0.0f);
+            std::fill(inR.begin(), inR.end(), 0.0f);
+            double sum2 = 0.0;
+            size_t n_tot = static_cast<size_t>(sr_a);
+            for (size_t pos = 0; pos < n_tot; pos += kBlk) {
+                uint32_t n = static_cast<uint32_t>(std::min<size_t>(kBlk, n_tot - pos));
+                clap_process_t proc{};
+                proc.frames_count = n;
+                proc.audio_inputs = in_bufs; proc.audio_inputs_count = 2;
+                proc.audio_outputs = out_bufs; proc.audio_outputs_count = 1;
+                proc.in_events = &empty_in; proc.out_events = &empty_out;
+                plug->process(plug, &proc);
+                for (uint32_t i = 0; i < n; ++i) sum2 += static_cast<double>(outL[i]) * static_cast<double>(outL[i]);
+            }
+            plug->stop_processing(plug);
+            plug->deactivate(plug);
+            return std::sqrt(sum2 / static_cast<double>(n_tot));
+        };
+
+        std::vector<uint8_t> saved_wf;
+        double rms_nf = render_silence_rms(st_nf);
+        double rms_wf = render_silence_rms(st_wf, &saved_wf);
+        double rms_wf_rt = render_silence_rms(saved_wf);
+        double ratio = rms_wf / std::max(rms_nf, 1e-18);
+        if (saved_wf.size() != st_wf.size() || std::abs(ratio - 0.50) > 0.02 || std::abs(rms_wf_rt - rms_wf) > 1e-7) {
+            std::fprintf(stderr, "FAIL: RMM4 src_noise_floor_p round-trip/scaling (ratio=%.4f, rt_diff=%.3e)\n",
+                         ratio, std::abs(rms_wf_rt - rms_wf));
+            return 1;
+        }
     }
 
     // 4. Verify active OnlineDereverbWpe path inside CLAP (deroom=1.0, gate=1.0 -> latency==768 @ 48k, finite!)
@@ -763,6 +821,7 @@ static int run_vst3_host_verify(const std::string& vst3_bin, const std::string& 
     opts.deroom_strength = 0.0;
     auto offline = match_adr(ref, adr, sr_a, opts);
     auto state_bytes = make_rmm4_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
+    auto legacy_rmm3 = make_rmm3_state(offline, 12.0, 0.0, 0.0, 1.0, 1337);
     auto legacy_rmm2 = make_legacy_rmm2_state(offline);
 
     void* dl = dlopen(vst3_bin.c_str(), RTLD_LOCAL | RTLD_NOW);
@@ -843,10 +902,26 @@ static int run_vst3_host_verify(const std::string& vst3_bin, const std::string& 
         }
     };
 
+    // Verify legacy RMM2 & RMM3 state migration through VST3 IComponent::setState
+    {
+        MemBStream rmm2_stream;
+        rmm2_stream.data = legacy_rmm2;
+        if (comp->setState(&rmm2_stream) != Steinberg::kResultOk) {
+            std::fprintf(stderr, "FAIL: VST3 setState rejected legacy RMM2 migration\n");
+            comp->terminate(); comp->release(); fac->release(); dlclose(dl); return 1;
+        }
+        MemBStream rmm3_stream;
+        rmm3_stream.data = legacy_rmm3;
+        if (comp->setState(&rmm3_stream) != Steinberg::kResultOk) {
+            std::fprintf(stderr, "FAIL: VST3 setState rejected legacy RMM3 migration\n");
+            comp->terminate(); comp->release(); fac->release(); dlclose(dl); return 1;
+        }
+    }
+
     MemBStream in_stream;
     in_stream.data = state_bytes;
     if (comp->setState(&in_stream) != Steinberg::kResultOk) {
-        std::fprintf(stderr, "FAIL: VST3 setState rejected valid RMM2\n");
+        std::fprintf(stderr, "FAIL: VST3 setState rejected valid RMM4\n");
         comp->terminate(); comp->release(); fac->release(); dlclose(dl); return 1;
     }
     MemBStream out_stream;
@@ -981,7 +1056,7 @@ static int test_v6_real_dialogue_defects() {
         return 1;
     }
 
-    // (b) Noisy-ADR pause-RMS conservation: bed_mix_scale must drop below 0.90 when ADR carries room floor
+    // (b) Noisy-ADR pause-RMS conservation & live build_dsp_snapshot parameter recomputation
     std::vector<double> noisy_adr = sp;
     double lpf = 0.0;
     for (size_t i = 0; i < n; ++i) {
@@ -992,9 +1067,42 @@ static int test_v6_real_dialogue_defects() {
     mo.room_tone_duration_s = 4.0;
     mo.deroom_strength = 0.0;
     auto m_noisy = match_adr(low_snr_ref, noisy_adr, sr, mo);
-    if (!(m_noisy.bed_mix_scale < 0.95 && m_noisy.bed_mix_scale >= 0.35)) {
-        std::fprintf(stderr, "FAIL v6(b) bed_mix_scale=%.3f\n", m_noisy.bed_mix_scale);
+    if (!(m_noisy.bed_mix_scale < 0.95 && m_noisy.bed_mix_scale >= 0.35 && m_noisy.src_noise_floor_p > 0.0)) {
+        std::fprintf(stderr, "FAIL v6(b) bed_mix_scale=%.3f src_noise_p=%.3e\n",
+                     m_noisy.bed_mix_scale, m_noisy.src_noise_floor_p);
         return 1;
+    }
+    {
+        // Verify dynamic bed_mix_scale recomputation in build_dsp_snapshot across Room Tone / Match Level / Reverb edits
+        PluginParams p100;
+        p100.deroom = 0.0;
+        auto snap100 = build_dsp_snapshot(m_noisy.profile, &m_noisy.eq_fir, &m_noisy.eq_freqs, &m_noisy.eq_delta_db,
+                                          m_noisy.speech_gain, p100, sr, mo.seed, 1, 4.0, m_noisy.src_noise_floor_p);
+        PluginParams p0 = p100;
+        p0.room_tone = 0.0;
+        auto snap0 = build_dsp_snapshot(m_noisy.profile, &m_noisy.eq_fir, &m_noisy.eq_freqs, &m_noisy.eq_delta_db,
+                                        m_noisy.speech_gain, p0, sr, mo.seed, 2, 4.0, m_noisy.src_noise_floor_p);
+        PluginParams p200 = p100;
+        p200.room_tone = 2.0;
+        auto snap200 = build_dsp_snapshot(m_noisy.profile, &m_noisy.eq_fir, &m_noisy.eq_freqs, &m_noisy.eq_delta_db,
+                                          m_noisy.speech_gain, p200, sr, mo.seed, 3, 4.0, m_noisy.src_noise_floor_p);
+        PluginParams p_nolv = p100;
+        p_nolv.match_level = 0.0;
+        auto snap_nolv = build_dsp_snapshot(m_noisy.profile, &m_noisy.eq_fir, &m_noisy.eq_freqs, &m_noisy.eq_delta_db,
+                                            m_noisy.speech_gain, p_nolv, sr, mo.seed, 4, 4.0, m_noisy.src_noise_floor_p);
+        PluginParams p_dry = p100;
+        p_dry.reverb = 0.0;
+        auto snap_dry = build_dsp_snapshot(m_noisy.profile, &m_noisy.eq_fir, &m_noisy.eq_freqs, &m_noisy.eq_delta_db,
+                                           m_noisy.speech_gain, p_dry, sr, mo.seed, 5, 4.0, m_noisy.src_noise_floor_p);
+        if (std::abs(snap100->bed_mix_scale - m_noisy.bed_mix_scale) > 1e-12 ||
+            !snap0->room_tone_bed.empty() ||
+            !(snap200->bed_mix_scale > snap100->bed_mix_scale + 0.01) ||
+            std::abs(snap_dry->bed_mix_scale - snap100->bed_mix_scale) < 1e-3 ||
+            (std::abs(m_noisy.speech_gain - 1.0) > 0.05 && std::abs(snap_nolv->bed_mix_scale - snap100->bed_mix_scale) < 1e-4)) {
+            std::fprintf(stderr, "FAIL v6(b) dynamic snapshot bed_mix_scale (100=%.4f, 200=%.4f, nolv=%.4f, dry=%.4f)\n",
+                         snap100->bed_mix_scale, snap200->bed_mix_scale, snap_nolv->bed_mix_scale, snap_dry->bed_mix_scale);
+            return 1;
+        }
     }
 
     // (c) Broadband table-clap impulse must NOT shift LTAS by > 1.2 dB

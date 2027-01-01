@@ -2107,9 +2107,9 @@ std::vector<double> synthesize_room_tone(const std::vector<double>& ambient_psd,
     std::vector<double> stoch_psd = psd_grid;
     struct TonalCand { double prom; size_t k; double t_pow; double med; };
     std::vector<TonalCand> tonal_cands;
-    double mean_psd = 1e-18;
+    double mean_psd = 0.0;
     for (double v : psd_grid) mean_psd += v;
-    mean_psd /= static_cast<double>(bins);
+    mean_psd = mean_psd / static_cast<double>(bins) + 1e-18;
     double f_tonal_max = std::min(8000.0, 0.45 * static_cast<double>(sr));
     std::vector<double> tmp;
     for (size_t k = 1; k + 1 < bins; ++k) {
@@ -2285,18 +2285,17 @@ MatchResult match_adr(const std::vector<double>& ref_audio,
         target_amb_rms,
         bed_dur, sr, opts.seed + 17, prof.ambient_mod_db);
 
+    double src_noise_floor_p = 0.0;
     double bed_mix_scale = 1.0;
     size_t frame_len_p = std::max<size_t>(64, static_cast<size_t>(std::llround(0.020 * sr)));
     size_t n_fp = adr_eq.size() / frame_len_p;
-    if (n_fp >= 8 && target_amb_rms > 1e-8) {
-        double dir_scale = gain * ir_eff[0];
+    if (n_fp >= 8) {
         std::vector<double> fp_s(n_fp);
         for (size_t f = 0; f < n_fp; ++f) {
             double s = 0.0;
             const double* p = adr_eq.data() + f * frame_len_p;
             for (size_t i = 0; i < frame_len_p; ++i) {
-                double v = p[i] * dir_scale;
-                s += v * v;
+                s += p[i] * p[i];
             }
             fp_s[f] = s / static_cast<double>(frame_len_p);
         }
@@ -2307,16 +2306,22 @@ MatchResult match_adr(const std::vector<double>& ref_audio,
         double frac90 = idx90 - static_cast<double>(lo90);
         double sp_p = fp_s[lo90] * (1.0 - frac90) + fp_s[hi90] * frac90;
         size_t k_low = std::max<size_t>(2, static_cast<size_t>(std::llround(0.04 * static_cast<double>(n_fp))));
-        double p_low_src = 0.0;
-        for (size_t i = 0; i < k_low; ++i) p_low_src += fp_s[i];
-        p_low_src /= static_cast<double>(k_low);
+        double p_low_eq = 0.0;
+        for (size_t i = 0; i < k_low; ++i) p_low_eq += fp_s[i];
+        p_low_eq /= static_cast<double>(k_low);
         bool is_stationary_floor = fp_s[k_low - 1] <= 4.0 * std::max(fp_s[0], 1e-18);
-        if (is_stationary_floor && p_low_src < 0.04 * sp_p &&
-            (prof.ambient_snr_db < 26.0 || p_low_src > 0.004 * sp_p)) {
-            double p_tgt = target_amb_rms * target_amb_rms;
-            bed_mix_scale = std::max(0.35, std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18)));
+        if (is_stationary_floor && p_low_eq > 0.0 && p_low_eq < 0.04 * sp_p &&
+            (prof.ambient_snr_db < 26.0 || p_low_eq > 0.004 * sp_p)) {
+            src_noise_floor_p = p_low_eq;
+            if (target_amb_rms > 1e-8 && !ir_eff.empty()) {
+                double dir_scale = gain * ir_eff[0];
+                double p_low_src = dir_scale * dir_scale * p_low_eq;
+                double p_tgt = target_amb_rms * target_amb_rms;
+                bed_mix_scale = std::max(0.35, std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18)));
+            }
         }
     }
+    res.src_noise_floor_p = src_noise_floor_p;
     res.bed_mix_scale = bed_mix_scale;
 
     res.matched_audio.resize(adr.size());

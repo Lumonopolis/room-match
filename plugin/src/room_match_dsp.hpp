@@ -86,9 +86,10 @@ struct MatchResult {
     double source_wpe_db = 40.0;
     double speech_gain = 1.0;
     double bed_mix_scale = 1.0;
+    double src_noise_floor_p = 0.0;
 };
 
-// Core DSP functions (exact deterministic port of Python/TS room-match v5)
+// Core DSP functions (exact deterministic port of Python/TS room-match v6)
 std::vector<double> resample_sinc(const std::vector<double>& x, int orig_sr, int target_sr);
 double active_speech_rms(const std::vector<double>& audio, int sr, double ambient_rms = 0.0);
 void compute_third_octave_ltas(const std::vector<double>& audio, int sr,

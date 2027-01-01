@@ -12,7 +12,7 @@
     "deroom_applied_cpp": 1.0,
     "deroom_applied_py": 1.0,
     "matched_rms_diff_db": 0.2746,
-    "cpp_solve_ms": 294.56
+    "cpp_solve_ms": 183.46
   },
   "clap_host_verify": "CLAP Host Verify: max_err=1.490e-08 | SNR=151.86 dB | EQScale(0.0078/0.0086) | OnlineWPE(lat=768) | SidechainLearn(0.1016) | CocoaGUI+CorruptState+ARA2Mono PASS (ARAFactory=Room Match)",
   "vst3_host_verify": "VST3 Host Learned Verify: max_err=1.490e-08 | SNR=151.86 dB | setState/getState roundtrip PASS",

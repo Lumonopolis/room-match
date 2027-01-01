@@ -86,6 +86,7 @@ struct DspSnapshot {
     std::vector<double> eq_delta_db;
     std::vector<double> room_tone_bed;   // seamless circular living room-tone bed
     double speech_gain = 1.0;
+    double bed_mix_scale = 1.0;
     bool has_profile = false;
     bool has_eq = false;
     bool wet_only = false;
@@ -104,7 +105,7 @@ inline std::shared_ptr<DspSnapshot> build_dsp_snapshot(
     uint32_t seed,
     uint64_t generation,
     double bed_duration_s = 12.0,
-    double bed_mix_scale = 1.0) {
+    double fitted_src_noise_p = 0.0) {
     auto snap = std::make_shared<DspSnapshot>();
     snap->generation = generation;
     snap->sample_rate = sr;
@@ -181,7 +182,15 @@ inline std::shared_ptr<DspSnapshot> build_dsp_snapshot(
         snap->room_tone_bed = synthesize_room_tone(
             eff.ambient_psd, eff.ambient_freqs, amb_target, bed_duration_s, sr,
             seed + 17, eff.ambient_mod_db);
-        double bscale = std::max(0.35, std::min(1.0, bed_mix_scale));
+        double bscale = 1.0;
+        if (fitted_src_noise_p > 0.0 && !ir.empty()) {
+            double dir_scale = g * ir[0];
+            double p_low_src = dir_scale * dir_scale * fitted_src_noise_p;
+            double p_tgt = amb_target * amb_target;
+            bscale = std::max(0.35, std::min(1.0,
+                std::sqrt(std::max(0.0, p_tgt - p_low_src) / std::max(p_tgt, 1e-18))));
+        }
+        snap->bed_mix_scale = bscale;
         if (bscale < 1.0) {
             for (double& v : snap->room_tone_bed) v *= bscale;
         }

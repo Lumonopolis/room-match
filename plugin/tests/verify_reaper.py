@@ -121,7 +121,7 @@ def main() -> None:
             print(a_out.stdout.strip())
             results["auv2_host_verify"] = a_out.stdout.strip()
 
-        # 5. Build exact RMM3 state chunks (dry parity + active Online WPE boxy state)
+        # 5. Build exact RMM4 state chunks (dry parity + active Online WPE boxy state)
         state_bin = td / "state.bin"
         cpp_wav = td / "cpp_matched.wav"
         st_out = subprocess.run(
@@ -176,7 +176,7 @@ def main() -> None:
             env = os.environ.copy()
             env["CLAP_PATH"] = str(PLUGINS_DIR)
 
-            # 6a. REAPER CLAP render with exact RMM2 state (dry zero-latency parity)
+            # 6a. REAPER CLAP render with exact RMM4 state (dry zero-latency parity)
             batch_clap = td / "batch_clap.txt"
             batch_clap.write_text(
                 f"""{adr_wav}

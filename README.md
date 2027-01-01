@@ -68,7 +68,7 @@ Copy the built plugin into your DAW folder (`~/Library/Audio/Plug-Ins/{CLAP,VST3
 
 ## Benchmarks
 
-Evaluated on 20 held-out open-license real rooms (`Lumonopolis/openrir-ccby`, `CC-BY-4.0` / `MIT`, paired with 6 held-out LibriSpeech speakers, mismatched mics, and `22–34 dB` SNR) as well as 24 real simultaneous location dialogue pairs (AMI `IHM → SDM` and ICSI `Headset → PZM`, `7–18 dB` SNR).
+Evaluated on 20 held-out open-license real rooms (`Lumonopolis/openrir-ccby`, `CC-BY-4.0` / `MIT`, paired with 6 held-out LibriSpeech speakers, mismatched mics, and `22–34 dB` SNR) as well as 24 real simultaneous location dialogue pairs (AMI `IHM → SDM` and ICSI `Headset → PZM`, `6.5–18.9 dB` reference SNR).
 
 | Method | OpenRIR Held-Out (`n=20`) Log-Mel ↓ | OpenRIR STFT ↓ | Real AMI+ICSI (`n=24`) Log-Mel ↓ | Real Pause Bias ↓ | 10 s Solve (Py / C++ 48k) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -76,9 +76,9 @@ Evaluated on 20 held-out open-license real rooms (`Lumonopolis/openrir-ccby`, `C
 | EQ only | 1.225 | 0.093 | 1.119 | -5.00 dB | — |
 | EQ + room tone | 0.564 | 0.089 | **0.467** | +0.35 dB | — |
 | EQ + fixed reverb + tone | 0.432 | 0.083 | 0.476 | +0.97 dB | — |
-| **`room-match` (v6)** | **0.371** (`18/20` wins) | **0.077** | **0.467** (`17/24` vs fix-rev) | **+0.53 dB** | **154 ms / 295 ms** |
+| **`room-match` (v6)** | **0.371** (`18/20` wins) | **0.077** | **0.467** (`17/24` vs fix-rev) | **+0.53 dB** | **154 ms / 183 ms** |
 
-On real simultaneous AMI dialogue (`n = 16`), `room-match` scores `0.448` Log-Mel L1 (`-0.18 dB` pause bias), beating both EQ + room tone (`0.456`) and EQ + fixed reverb + tone (`0.451`), and it leads across every `>= 11 dB` SNR slice (`0.432` vs `0.450` at `>= 14 dB`; `0.456` vs `0.464` at `11–14 dB`). On the 7-clip real-dialogue subset evaluated against `sebedard-creator/Mimetic` on CPU, `room-match` beats shipped `Mimetic` `7/7` (`0.439` vs `1.131`) and trails `Mimetic` + `room-match` room tone (`0.426`) by `0.013` while running `1,166×` faster (`184 ms` vs `215 s`). On legacy held-out synthetic dry-ADR (`n = 28`), `48 kHz` `2.0 s` short-splice (`n = 28`), and boxy-pickup De-Room (`n = 20`) suites, `room-match` scores `0.344`, `0.378`, and `0.481` (`19/20` wins). Full tables, SNR breakdowns, and REAPER 7.79 plugin parity: [BENCHMARKS.md](BENCHMARKS.md).
+On real simultaneous AMI dialogue (`n = 16`), `room-match` scores `0.448` Log-Mel L1 (`-0.18 dB` pause bias), beating both EQ + room tone (`0.456`) and EQ + fixed reverb + tone (`0.451`), and it leads across every `>= 11 dB` SNR slice (`0.432` vs `0.450` at `>= 14 dB`; `0.456` vs `0.464` at `11–14 dB`). On the 7-clip real-dialogue subset evaluated against `sebedard-creator/Mimetic` on CPU, `room-match` beats shipped `Mimetic` `7/7` (`0.439` vs `1.131`) and trails `Mimetic` + `room-match` room tone (`0.426`) by `0.013` while running `1,168×` faster (`184 ms` vs `215.3 s`). On legacy held-out synthetic dry-ADR (`n = 28`), `48 kHz` `2.0 s` short-splice (`n = 28`), and boxy-pickup De-Room (`n = 20`) suites, `room-match` scores `0.344`, `0.378`, and `0.481` (`19/20` wins). Full tables, SNR breakdowns, and REAPER 7.79 plugin parity: [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Limits and license
 
